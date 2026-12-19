@@ -4,7 +4,13 @@
     <header>
       <div class="logo"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 12h28l3 24H3Z" fill="currentColor"/><path d="M12 14Q12-6 24 4Q28 7 28 14" stroke="currentColor" fill="none" stroke-width="3"/><path d="M12 21q8 14 16 0" fill="none" stroke="var(--paper)" stroke-width="3"/></svg>拾集</div>
       <span>校园二手布告栏</span>
-      <div class="right"><i class="el-icon-location-outline"></i> 校内面交</div>
+      <div class="right">
+        <button @click="publish" class="publish">＋ 发布闲置</button>
+        <button class="user" @click="open('account')">
+          <img v-if="me.avatarUrl" :src="me.avatarUrl" alt=""><i v-else aria-hidden="true" class="el-icon-user"></i>
+          <span>{{me.loggedIn?me.nickname:'登录 / 注册'}}</span>
+        </button>
+      </div>
     </header>
     <section class="intro">
       <svg class="plane" viewBox="0 0 170 85" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -17,62 +23,242 @@
       </svg>
     </section>
     <main>
+      <nav v-if="me.loggedIn" class="tabs">
+        <button v-for="(name,key) in pages" :key="key" :aria-pressed="scope===key" @click="go(key)">{{name}}</button>
+        <button @click="orderId=null;open('orders')">我的订单</button>
+      </nav>
+      <template v-if="scope==='market'">
+        <form class="search" @submit.prevent="search">
+          <i class="el-icon-search"></i>
+          <input aria-label="搜索商品" v-model.trim="filters.keyword" placeholder="搜教材、耳机、自行车…" type="search">
+          <button type="button" @click="advanced=!advanced" :aria-expanded="String(advanced)">筛选 <i class="el-icon-arrow-down"></i></button>
+          <button class="primary">搜索</button>
+        </form>
+        <form v-if="advanced" class="criteria" @submit.prevent="search">
+          <select v-model="filters.categoryId" aria-label="分类"><option value="">全部分类</option><option v-for="c in categories" :key="c.id" :value="c.id">{{c.name}}</option></select>
+          <select v-model="filters.conditionCode" aria-label="成色"><option value="">全部成色</option><option v-for="c in conditions" :key="c">{{c}}</option></select>
+          <input type="number" min="0" step=".01" v-model="filters.minPrice" placeholder="最低价" aria-label="最低价">
+          <input type="number" min="0" step=".01" v-model="filters.maxPrice" placeholder="最高价" aria-label="最高价">
+          <button class="link" type="button" @click="reset">清空筛选</button>
+          <button class="primary">应用</button>
+        </form>
         <div class="filters" aria-label="按场景浏览">
-          <button v-for="(label,i) in labels" :key="label" :aria-pressed="group===i" @click="group=i">{{label}}</button>
+          <button v-for="(label,i) in labels" :key="label" :aria-pressed="group===i" @click="group=i;search()">{{label}}</button>
         </div>
-        <div class="goods">
-          <button class="listing" v-for="item in items" :key="item.id" @click="show(item)">
-            <photo :item="item"/>
-            <div class="caption">
-              <h3>{{item.title}}</h3>
-              <div class="location"><i class="el-icon-location-outline"></i> {{item.place}}</div>
-            </div>
-            <strong>¥{{item.price}}</strong>
-          </button>
-        </div>
+      </template>
+      <div class="empty" v-if="error" role="alert">{{error}} <button class="link" @click="init">重新加载</button></div>
+      <p class="empty" v-else-if="loading">正在逛摊…</p>
+      <div class="empty" v-else-if="!items.length">这里还没有商品。<button class="link" @click="reset">回到全部摊位</button></div>
+      <div v-else class="goods">
+        <button class="listing" ref="cards" v-for="(item,index) in items" :data-position="index+1" :key="item.id" @click="show(item)">
+          <photo :item="item"/>
+          <div class="caption">
+            <h3>{{item.title||'商品暂不可用'}}</h3>
+            <div class="location"><i class="el-icon-location-outline"></i> {{item.area||'已隐藏'}}</div>
+          </div>
+          <strong v-if="item.price">¥{{money(item.price)}}</strong>
+          <span class="sticker" v-if="item.availability!=='AVAILABLE'">{{status(item)}}</span>
+        </button>
+      </div>
+      <nav v-if="total>12" class="tabs">
+        <button :disabled="page===1" @click="load(page-1)">上一页</button>{{page}} / {{Math.ceil(total/12)}}
+        <button :disabled="page*12>=total" @click="load(page+1)">下一页</button>
+      </nav>
     </main>
   </div>
-  <dialog ref="detail" aria-label="商品预览" @click.self="$refs.detail.close()">
-    <div v-if="selected">
-      <photo :item="selected"/>
-      <button class="close" aria-label="关闭详情" @click="$refs.detail.close()">×</button>
-      <section><h2>{{selected.title}}</h2><p>{{selected.desc}}</p><strong>¥{{selected.price}}</strong>　{{selected.quality}}　·　{{selected.place}}</section>
+  <dialog ref="panel" aria-label="拾集" @click.self="close" @close="panel='';selected=null">
+    <orders v-if="panel==='orders'" :initial-id="orderId" @updated="load()"/>
+    <account-panel v-if="panel==='account'" :key="me.id||'guest'" :me="me" @changed="changed"/>
+    <product-form v-if="panel==='edit'" :product="selected" :categories="categories" :conditions="conditions" @saved="saved"/>
+    <div v-if="panel==='detail' && selected">
+      <photo :item="{coverKey:selected.imageKeys[image]}"/>
+      <section>
+        <div v-if="selected.imageKeys.length>1" class="thumbs">
+          <button v-for="(key,i) in selected.imageKeys" :key="i" @click="image=i"><photo :item="{coverKey:key}"/></button>
+        </div>
+        <h2>{{selected.title}}</h2>
+        <p class="meta">{{selected.sellerName}} · {{selected.viewCount}} 次浏览</p>
+        <strong>¥{{money(selected.price)}}</strong>　{{selected.conditionCode}} · {{selected.area}}
+        <p class="desc">{{selected.description}}</p>
+        <p v-if="selected.edition">版次 · {{selected.edition}}</p>
+        <p v-if="selected.model">型号 · {{selected.model}}</p>
+        <p v-if="selected.faultText">故障说明 · {{selected.faultText}}</p>
+        <h3>面交安排</h3>
+        <p v-if="selected.availability!=='AVAILABLE'">{{status(selected)}}</p>
+        <label class="slot" v-for="s in selected.slots" :key="s.id">
+          <input v-if="canBook" type="radio" name="slot" v-model="slot" :value="s.id" @change="requestNo=''">
+          {{s.place}}<br>{{time(s.startAt)}} 至 {{time(s.endAt)}}
+        </label>
+        <div v-if="scope==='products' && selected.tradeStatus==='FREE' && selected.auditStatus==='NORMAL'">
+          <button class="primary" @click="open('edit')">编辑商品</button>
+          <button class="link" @click="pause" :disabled="busy">{{selected.pauseReason==='NONE'?'暂停预约':'重新上架'}}</button>
+        </div>
+        <template v-else>
+          <button v-if="canBook" class="primary" :disabled="busy" @click="book">{{!me.loggedIn?'登录后预约':!me.verified?'认证后预约':'立即预约'}}</button>
+          <button class="link" :disabled="busy" @click="favorite">{{selected.favorited?'取消收藏':'收藏商品'}}</button>
+        </template>
+        <p v-if="actionError" role="alert">{{actionError}}</p>
+      </section>
     </div>
+    <button class="close" aria-label="关闭" @click="close">×</button>
   </dialog>
+  <div class="notice" v-if="notice" role="status">{{notice}}</div>
 </div>
 </template>
 
 <script>
 import Photo from './components/Photo.vue'
-import { goods } from './market'
+import Orders from './components/Orders.vue'
+import AccountPanel from './components/AccountPanel.vue'
+import ProductForm from './components/ProductForm.vue'
+import {api} from './api/client'
 import 'element-ui/lib/theme-chalk/icon.css'
 import './style.css'
+import './market.css'
 
-const groups = [
-  [0, 1, 2, 5, 3, 7, 4, 6, 11, 9, 10, 8],
-  [1, 8, 9, 4],
-  [5, 10, 0, 4],
-  [2, 6, 7, 3],
-  [11, 3, 9, 0],
-]
-
+const defaults=()=>({keyword:'',categoryId:'',conditionCode:'',minPrice:'',maxPrice:''})
+const uniqueId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
 export default {
-  components: { Photo },
-  data: () => ({
-    labels: ['全部摊位', '自习室', '宿舍里', '去户外', '兴趣角'],
-    group: 0,
-    selected: null,
+  components:{Photo,AccountPanel,ProductForm,Orders},
+  computed:{
+    canBook(){return this.selected && this.selected.sellerId!==this.me.id && this.selected.availability==='AVAILABLE' && this.me.role!=='ADMIN'}
+  },
+  data:()=>({
+    labels:['全部摊位','自习室','宿舍里','去户外','兴趣角'],
+    pages:{market:'逛集市',favorites:'我的收藏',history:'浏览历史',products:'我的发布'},
+    conditions:['全新','99新','95新','9成新','8成新','7成新','其他'],
+    me:{},categories:[],scope:'market',group:0,advanced:false,filters:defaults(),query:{},
+    page:1,total:0,items:[],loading:true,busy:false,error:'',actionError:'',notice:'',
+    panel:'',selected:null,image:0,sequence:0,slot:null,requestNo:'',orderId:null
   }),
-  computed: {
-    items() {
-      return groups[this.group].map(id => goods[id])
+  created(){this.init()},
+  beforeDestroy(){this.observer?.disconnect();clearTimeout(this.timer)},
+  methods:{
+    money(value){return String(value).replace(/\.00$/,'')},
+    time(value){return value.slice(0,16).replace('T',' ')},
+    status(item){
+      if(item.tradeStatus==='SOLD')return '已售'
+      if(item.tradeStatus==='RESERVED')return '已预约'
+      return item.availability==='NO_SLOTS'?'暂无可约时间':'暂停预约'
     },
-  },
-  methods: {
-    show(item) {
-      this.selected = item
-      this.$nextTick(() => this.$refs.detail.showModal())
+    tell(msg){this.notice=msg;clearTimeout(this.timer);this.timer=setTimeout(()=>this.notice='',3000)},
+    open(panel){this.panel=panel;this.actionError='';this.$refs.panel.showModal();this.$refs.panel.scrollTop=0},
+    close(){this.$refs.panel.close()},
+    async init(){
+      try{
+        this.me=await api('/me')
+        this.categories=(await api('/categories')).categories
+        if(!this.me.loggedIn)this.scope='market'
+        await this.load()
+      }catch(e){this.error=e.message}
     },
-  },
+    changed(me,msg){
+      this.me=me
+      if(me.loggedIn && this.selected){
+        if(!me.verified){this.$nextTick(()=>this.open('account'));return}
+        this.show(this.selected)
+      }else{this.close();this.go('market')}
+      this.tell(msg)
+    },
+    go(scope){this.scope=scope;this.load(1)},
+    reset(){this.filters=defaults();this.group=0;this.scope='market';this.search()},
+    search(){this.query={...this.filters,scene:this.group};this.load(1)},
+    trackVisible(seq){
+      if(seq!==this.sequence || !window.IntersectionObserver)return
+      const batchNo=uniqueId()
+      const cards=this.$refs.cards||[]
+      this.observer=new IntersectionObserver(entries=>{
+        if(seq!==this.sequence)return
+        const items=[]
+        for(const entry of entries){
+          if(!entry.isIntersecting || entry.intersectionRatio<0.5)continue
+          const i=Number(entry.target.dataset.position)-1
+          if(i<0||!this.items[i])continue
+          items.push({productId:this.items[i].id,position:i+1})
+          this.observer.unobserve(entry.target)
+        }
+        if(items.length)api('/exposures','POST',{batchNo,items}).catch(()=>{})
+      },{threshold:0.5})
+      cards.forEach(card=>this.observer.observe(card))
+    },
+    async load(page=this.page){
+      this.observer?.disconnect()
+      const seq=++this.sequence
+      this.error=''
+      this.loading=true
+      const market=this.scope==='market'
+      const params=new URLSearchParams({page,size:12})
+      if(market)for(const [key,val] of Object.entries(this.query))if(val!=='')params.set(key,val)
+      try{
+        const result=await api((market?'/products':'/me/'+this.scope)+'?'+params)
+        if(seq!==this.sequence)return
+        if(page>1&&!result.items.length)return this.load(page-1)
+        this.items=result.items
+        this.total=result.total
+        this.page=page
+        if(market)this.$nextTick(()=>this.trackVisible(seq))
+      }catch(e){if(seq===this.sequence)this.error=e.message}
+      finally{if(seq===this.sequence)this.loading=false}
+    },
+    async show(item){
+      if(this.busy)return
+      if(!item.title){this.tell('商品暂不可用');return}
+      this.busy=true
+      const mine=this.scope==='products'
+      const seq=this.sequence
+      try{
+        const p=await api((mine?'/me':'')+'/products/'+item.id)
+        if(seq!==this.sequence)return
+        this.selected=p
+        this.slot=null
+        this.requestNo=''
+        this.image=0
+        this.open('detail')
+        if(!mine)p.viewCount=(await api('/products/'+item.id+'/views','POST')).viewCount
+      }catch(e){this.tell(e.message)}
+      finally{this.busy=false}
+    },
+    async book(){
+      if(!this.me.verified){this.open('account');return}
+      if(!this.slot){this.actionError='请先选择面交时段';return}
+      if(!this.requestNo)this.requestNo=uniqueId()
+      this.busy=true
+      try{
+        const result=await api('/orders','POST',{productId:this.selected.id,slotId:this.slot,version:this.selected.version,requestNo:this.requestNo})
+        this.orderId=result.orderId
+        this.selected=null
+        this.open('orders')
+        this.load()
+      }catch(e){
+        if(['PRODUCT_CHANGED','SLOT_CLOSED'].includes(e.code)){
+          this.close();this.tell(e.message);this.load()
+        }else this.actionError=e.message
+      }finally{this.busy=false}
+    },
+    async favorite(){
+      if(!this.me.loggedIn){this.open('account');return}
+      this.busy=true
+      const p=this.selected
+      try{
+        p.favorited=(await api('/me/favorites/'+p.id,p.favorited?'DELETE':'PUT')).favorited
+        if(this.scope==='favorites')this.load()
+      }catch(e){this.actionError=e.message}
+      finally{this.busy=false}
+    },
+    publish(){
+      if(!this.me.loggedIn||!this.me.verified){this.open('account');return}
+      this.selected=null
+      this.open('edit')
+    },
+    saved(){this.close();this.go('products');this.tell('商品已保存')},
+    async pause(){
+      this.busy=true
+      const p=this.selected
+      try{
+        await api('/products/'+p.id+(p.pauseReason==='NONE'?'/pause':'/relist'),'POST',{version:p.version})
+        this.saved()
+      }catch(e){this.actionError=e.message}finally{this.busy=false}
+    }
+  }
 }
 </script>

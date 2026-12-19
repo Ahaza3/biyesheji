@@ -1,0 +1,194 @@
+package com.hzx.market.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hzx.market.mapper.*;
+import com.hzx.market.mapper.TradeMapper.Order;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.*;
+import java.util.*;
+import static com.hzx.market.common.Api.*;
+
+@Service
+@Transactional(isolation=Isolation.READ_COMMITTED)
+public class TradeService {
+    private final TradeMapper trades;
+    private final ProductMapper products;
+    private final AccountMapper accounts;
+    private final AccountService users;
+    private final ImageStore images;
+    private final ObjectMapper json;
+
+    public TradeService(TradeMapper trades, ProductMapper products, AccountMapper accounts,
+                        AccountService users, ImageStore images, ObjectMapper json) {
+        this.trades=trades;
+        this.products=products;
+        this.accounts=accounts;
+        this.users=users;
+        this.images=images;
+        this.json=json;
+    }
+
+    public record Booking(long productId,long slotId,int version,String requestNo) {}
+    public record Action(String reason,String sellerAction,List<String> imageKeys) {}
+
+    private String encode(List<String> keys) {
+        try {return json.writeValueAsString(keys);}
+        catch(JsonProcessingException e){throw new IllegalStateException(e);}
+    }
+
+    private void eligible(long id) {
+        var profile=users.profile(id);
+        if(!Boolean.TRUE.equals(profile.get("verified")) || !"USER".equals(profile.get("role")))
+            throw error(403,"VERIFY_REQUIRED","请先认证校园身份");
+        if(Boolean.TRUE.equals(profile.get("tradeRestricted")))
+            throw error(403,"TRADE_RESTRICTED","当前交易受限");
+    }
+
+    public Object book(long buyer,Booking input) {
+        var accepted=trades.now();
+        String request=required(input.requestNo(),64,"请求编号");
+        long pid=input.productId();
+        Long seller=trades.seller(pid);
+        if(seller==null) throw unavailable();
+        if(seller==buyer) throw error(403,"SELF_PURCHASE","不能预约自己的商品");
+        // Serialize eligibility changes before locking the single shared product.
+        accounts.lock(Math.min(seller,buyer));
+        accounts.lock(Math.max(seller,buyer));
+        var prior=trades.previous(buyer,request);
+        if(prior!=null) {
+            if(prior.productId()!=pid || prior.slotId()!=input.slotId() || prior.version()!=input.version())
+                throw error(409,"REQUEST_CONFLICT","同一请求号不能更换预约内容");
+            return detail(buyer,prior.id());
+        }
+        eligible(buyer);
+        eligible(seller);
+        if(trades.reserve(pid,seller,input.version())!=1)
+            throw error(409,"PRODUCT_CHANGED","商品已更新或已被预约，请刷新");
+        if(trades.create(pid,input.slotId(),buyer,request,encode(products.images(pid)),accepted)!=1)
+            throw error(409,"SLOT_CLOSED","时段已截止或不属于该商品");
+        long id=products.insertedId();
+        event(buyer,trades.lock(id),null,"WAITING","预约成功",null);
+        return detail(buyer,id);
+    }
+
+    private void event(Long actor,Order order,String before,String after,String title,String reason) {
+        long id=order.id();
+        trades.log(actor,id,after,before,after,reason);
+        String key="ORDER:"+id+":"+after;
+        trades.notifyUser(order.buyerId(),id,key,title);
+        trades.notifyUser(order.sellerId(),id,key,title);
+    }
+
+    private static Failure unavailable() {return error(404,"UNAVAILABLE","当前无法查看该内容");}
+
+    private Map<String,Object> decode(Map<String,Object> row) {
+        try {row.put("snapshot",json.readTree(row.get("snapshot").toString()));}
+        catch(JsonProcessingException e){throw new IllegalStateException(e);}
+        return row;
+    }
+
+    public Map<String,Object> detail(long uid,long id) {
+        var rows=trades.list(uid,id,1,0);
+        if(rows.isEmpty()) throw unavailable();
+        return decode(rows.get(0));
+    }
+
+    public Object list(long uid,int page,int size) {
+        if(page<1 || size<1 || size>50) throw error(400,"VALIDATION_FAILED","分页参数有误");
+        var rows=trades.list(uid,null,size,(page-1L)*size);
+        rows.forEach(this::decode);
+        return Map.of("items",rows,"total",trades.count(uid),"page",page,"size",size);
+    }
+
+    private Order lock(long id,Long uid) {
+        Long pid=trades.product(id);
+        if(pid==null) throw unavailable();
+        products.lock(pid);
+        Order o=trades.lock(id);
+        if(uid!=null && o.buyerId()!=uid && o.sellerId()!=uid) throw unavailable();
+        return o;
+    }
+
+    private void release(Order o,String state,String pause) {
+        if(trades.release(o.productId(),state,pause)!=1)
+            throw error(409,"ORDER_CHANGED","商品状态异常，交易未变更");
+    }
+
+    private void cancel(Order o,Long uid,String reason,String sellerAction) {
+        boolean seller=uid!=null && o.sellerId()==uid;
+        if(seller && !"RESUME".equals(sellerAction) && !"PAUSE".equals(sellerAction))
+            throw error(400,"VALIDATION_FAILED","请选择恢复或暂停预约");
+        String source=uid==null?"TIMEOUT":seller?"SELLER":"BUYER";
+        if(trades.cancel(o.id(),source,reason)!=1) throw error(409,"ORDER_CHANGED","当前不能取消");
+        if(seller)trades.removeSlot(o.slotId());
+        release(o,"FREE",seller && "PAUSE".equals(sellerAction)?"SELLER":"NONE");
+        event(uid,o,o.status(),"CANCELLED","预约已取消",seller?sellerAction+" "+reason:reason);
+    }
+
+    private void dispute(Order o,Long uid,String reason,List<String> files) {
+        trades.freeze(o.id());
+        trades.dispute(o.id(),uid,uid==null?"TIMEOUT":"MANUAL",reason);
+        if(uid!=null && files!=null && !files.isEmpty()) {
+            for(String key:files) {
+                if(key==null)throw error(400,"BAD_IMAGE","凭证无效");
+                ImageStore.checkOwner(uid,"DISPUTE",key);
+                images.find(key);
+            }
+            trades.evidence(o.id(),uid,reason,encode(files));
+        }
+        event(uid,o,o.status(),"DISPUTED","订单已转入争议",reason);
+    }
+
+    private boolean expire(Order o) {
+        if(o.dueAt()==null || trades.now().isBefore(o.dueAt()))return false;
+        if("WAITING".equals(o.status()))cancel(o,null,"时段结束满两小时未确认",null);
+        else dispute(o,null,"单方确认满回应期限",null);
+        return true;
+    }
+
+    public void expire(long id) {expire(lock(id,null));}
+
+    public Object act(long uid,long id,String action,Action data) {
+        Order o=lock(id,uid);
+        // Commit the deadline transition even if the browser sent a stale action.
+        if(expire(o))return detail(uid,id);
+        boolean waiting="WAITING".equals(o.status());
+        boolean one="ONE_CONFIRMED".equals(o.status());
+        if("cancel".equals(action) && "CANCELLED".equals(o.status())) return detail(uid,id);
+        if("confirm".equals(action) && "COMPLETED".equals(o.status()))return detail(uid,id);
+        if("confirm".equals(action) && (waiting||one)) {
+            if((uid==o.buyerId()?o.buyerConfirmedAt():o.sellerConfirmedAt())!=null)return detail(uid,id);
+            trades.confirm(id,uid,one);
+            if(one) {
+                release(o,"SOLD","NONE");
+                trades.settle(id);
+            }
+            event(uid,o,o.status(),one?"COMPLETED":"ONE_CONFIRMED",one?"已成交并模拟结算":"一方已确认交接",null);
+        } else if(waiting && "cancel".equals(action) && data!=null) {
+            cancel(o,uid,required(data.reason(),2000,"取消原因"),data.sellerAction());
+        } else if(one && "disputes".equals(action) && data!=null) {
+            dispute(o,uid,required(data.reason(),2000,"争议原因"),data.imageKeys());
+        } else throw error(409,"ORDER_CHANGED","订单已变化，请刷新");
+        return detail(uid,id);
+    }
+
+    public Object messages(long uid,long id,long after) {
+        detail(uid,id);
+        var rows=trades.messages(id,after);
+        boolean more=rows.size()>100;
+        if(more)rows.remove(100);
+        return Map.of("items",rows,"hasMore",more,"nextAfterId",rows.isEmpty()?String.valueOf(after):rows.get(rows.size()-1).get("id"));
+    }
+
+    public Object send(long uid,long id,String body) {
+        Order o=lock(id,uid);
+        if(expire(o))return Map.of("expired",true);
+        if(!Set.of("WAITING","ONE_CONFIRMED").contains(o.status()))
+            throw error(409,"ORDER_CHANGED","当前订单已停止留言");
+        trades.send(id,uid,required(body,2000,"留言"));
+        long message=products.insertedId();
+        trades.notifyUser(o.buyerId()==uid?o.sellerId():o.buyerId(),id,"MESSAGE:"+message,"订单有新留言");
+        return Map.of("id",String.valueOf(message));
+    }
+}

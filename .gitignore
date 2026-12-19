@@ -7,6 +7,9 @@ target/
 *.log
 .env*
 application-local.yml
+/backend/config/application.properties
+/backend/uploads/
+/uploads/
 
 # Local graduation documents and UI review archives
 /progress/

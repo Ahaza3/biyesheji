@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hzx.market.mapper.ProductMapper">
+    <sql id="visible">
+        p.trade_status='FREE' AND p.audit_status='NORMAL' AND p.pause_reason='NONE'
+    </sql>
+    <sql id="scope">
+        FROM product p JOIN account a ON a.id=p.seller_id
+        <if test="scope=='favorites'">
+            JOIN favorite f ON f.active_product_id=p.id AND f.user_id=#{uid}
+        </if>
+        <if test="scope=='history'">
+            JOIN (SELECT product_id, MAX(viewed_at) last_seen FROM browse_history
+                  WHERE user_id=#{uid} GROUP BY product_id) h ON h.product_id=p.id
+        </if>
+        WHERE 1=1
+        <if test="scope=='market'">AND <include refid="visible"/></if>
+        <if test="scope=='mine'">AND p.seller_id=#{uid}</if>
+        <if test="id!=null">AND p.id=#{id}</if>
+        <if test="categoryId!=null">AND p.category_id=#{categoryId}</if>
+        <if test="sceneIds!=null">
+            AND p.category_id IN
+            <foreach collection="sceneIds" item="cat" open="(" close=")" separator=",">#{cat}</foreach>
+        </if>
+        <if test="keyword!=null and keyword!=''">
+            AND (LOCATE(#{keyword},p.title)>0 OR LOCATE(#{keyword},p.description)>0)
+        </if>
+        <if test="minPrice!=null">AND p.price >= #{minPrice}</if>
+        <if test="maxPrice!=null">AND p.price &lt;= #{maxPrice}</if>
+        <if test="conditionCode!=null and conditionCode!=''">AND p.condition_code=#{conditionCode}</if>
+        <if test="sellerId!=null">AND p.seller_id=#{sellerId}</if>
+    </sql>
+    <select id="count" resultType="long">
+        SELECT COUNT(*) <include refid="scope"/>
+    </select>
+    <select id="list" resultType="map">
+        SELECT CAST(p.id AS CHAR) id, p.title, CAST(p.price AS CHAR) price, p.area,
+            p.condition_code AS conditionCode, CAST(p.category_id AS CHAR) categoryId,
+            p.trade_status AS tradeStatus, p.audit_status AS auditStatus, p.pause_reason AS pauseReason,
+            p.version, p.published_at AS publishedAt, p.view_count AS viewCount,
+            CAST(a.id AS CHAR) sellerId, a.nickname AS sellerName,
+            (<include refid="visible"/>) AS visible,
+            EXISTS(SELECT 1 FROM meetup_slot s WHERE s.product_id=p.id AND s.removed_at IS NULL AND s.start_at>NOW(3)) AS hasSlots,
+            EXISTS(SELECT 1 FROM favorite f2 WHERE f2.active_product_id=p.id AND f2.user_id=#{uid}) AS favorited,
+            (SELECT file_key FROM product_image i WHERE i.product_id=p.id ORDER BY sort_no LIMIT 1) AS coverKey
+            <if test="id!=null">,p.description,p.edition,p.model,p.fault_text AS faultText</if>
+            <if test="scope=='history'">,h.last_seen AS viewedAt</if>
+            <if test="scope=='favorites'">,f.added_at AS addedAt</if>
+        <include refid="scope"/>
+        ORDER BY
+        <choose>
+            <when test="scope=='favorites'">f.added_at</when>
+            <when test="scope=='history'">h.last_seen</when>
+            <otherwise>p.published_at</otherwise>
+        </choose>
+        DESC,p.id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+</mapper>

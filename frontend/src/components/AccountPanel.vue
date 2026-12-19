@@ -1,0 +1,72 @@
+<template>
+  <section>
+    <form v-if="!me.loggedIn" @submit.prevent="auth">
+      <h2>{{register?'注册拾集账号':'登录拾集'}}</h2>
+      <label>用户名<input v-model.trim="username" autocomplete="username" required maxlength="64"></label>
+      <label>密码<input v-model="password" type="password" :autocomplete="register?'new-password':'current-password'" required minlength="6"></label>
+      <p v-if="error" role="alert">{{error}}</p>
+      <button class="primary" :disabled="busy">{{register?'注册':'登录'}}</button>
+      <button type="button" class="link" @click="register=!register; error='';password=''">{{register?'已有账号，去登录':'注册新账号'}}</button>
+    </form>
+    <template v-else>
+      <h2>个人中心</h2>
+      <p>{{me.role==='ADMIN'?'管理员':me.verified?'已通过模拟校园认证':'尚未认证'}}{{me.tradeRestricted?' · 交易受限':''}}</p>
+      <form @submit.prevent="save">
+        <label class="avatar"><img v-if="avatar" :src="'/api/files/'+avatar" alt="头像"><span v-else>☺</span>更换头像
+          <input type="file" accept="image/jpeg,image/png" @change="changeAvatar" :disabled="busy">
+        </label>
+        <label>昵称<input v-model.trim="nickname" maxlength="40" required></label>
+        <label>简介<textarea v-model="bio" maxlength="300" rows="2"></textarea></label>
+        <button :disabled="busy" class="primary">保存资料</button>
+        <button type="button" class="link" :disabled="busy" @click="logout">退出登录</button>
+      </form>
+      <form v-if="!me.verified && me.role==='USER'" @submit.prevent="verify">
+        <h3>模拟校园认证</h3>
+        <small>仅使用演示学籍，例如周禾 · DEMO004</small>
+        <label>模拟姓名<input required v-model.trim="realName"></label>
+        <label>模拟学号<input required v-model.trim="studentNo"></label>
+        <button class="primary" :disabled="busy">提交认证</button>
+      </form>
+      <p v-if="error" role="alert">{{error}}</p>
+    </template>
+  </section>
+</template>
+<script>
+import {api,upload} from '../api/client'
+export default {
+  props:['me'],
+  data(){return {register:false,username:'',password:'',busy:false,error:'',nickname:this.me.nickname,
+    avatar:this.me.avatarKey,bio:this.me.bio||'',studentNo:'',realName:''}},
+  methods:{
+    async run(action){
+      if(this.busy)return
+      this.busy=true
+      this.error=''
+      try{await action()}catch(e){this.error=e.message}finally{this.busy=false}
+    },
+    auth(){this.run(async()=>{
+      const body={username:this.username,password:this.password}
+      if(this.register){
+        await api('/auth/register','POST',body)
+        this.register=false
+      }
+      this.$emit('changed',await api('/auth/login','POST',body),'登录成功')
+    })},
+    logout(){this.run(async()=>{
+      await api('/auth/logout','POST')
+      this.$emit('changed',await api('/me'),'已退出登录')
+    })},
+    changeAvatar(e){
+      const file=e.target.files[0]
+      if(file)this.run(async()=>{this.avatar=await upload(file,'AVATAR')})
+    },
+    save(){this.run(async()=>{
+      await api('/me','PATCH',{nickname:this.nickname,bio:this.bio,avatarKey:this.avatar})
+      this.$emit('changed',await api('/me'),'资料已更新')
+    })},
+    verify(){this.run(async()=>{
+      this.$emit('changed',await api('/me/verification','POST',{studentNo:this.studentNo,realName:this.realName}),'模拟认证成功')
+    })}
+  }
+}
+</script>

@@ -1,43 +1,63 @@
-# 校园二手循环交易系统
+# 拾集 · 校园二手循环交易系统
 
-前后端独立启动。前端为拾集校园布告栏，使用静态示例数据。后端暂无业务接口和数据库表。
+前端 Vue 2.7、Element UI 2、Vite 7，后端 Java 17、Spring Boot 3.5、MyBatis，数据库 MySQL 8。当前可演示模拟校园认证、商品管理、筛选、收藏、预约、取消重约、订单留言、交接和模拟结算。争议可登记，管理员裁定、评价治理、消息中心、个性化推荐和统计等仍在开发计划内。
 
-## 后端 · IntelliJ IDEA
+## 本机运行
 
-使用 JDK 17、Maven 3.9。打开 `backend`，加载 `pom.xml` 作为 Maven 项目，在 IDEA 中运行 `CampusMarketApplication`。也可以在该目录执行以下命令。
+本机已有初始化后的 campus_market 库时直接从第 2 步开始。服务不会在启动时自动建表或覆盖数据。
+
+1. **仅新环境** 使用 MySQL 8.0.16 以上版本，在仓库根目录打开 MySQL 命令行客户端，选择专用空库后依次执行以下命令。遇到错误先停止，已存在业务表时不要重复导入。data.sql 包含公开的虚构账号，限隔离演示环境。
+
+```sql
+CREATE DATABASE campus_market CHARACTER SET utf8mb4;
+USE campus_market;
+SOURCE database/schema.sql
+SOURCE database/data.sql
+```
+
+2. 在 backend 工作目录启动后端。使用 JDK 17、Maven 3.9，设置环境变量 DB_USERNAME、DB_PASSWORD，或写入本地 backend/config/application.properties（已忽略）。DB_URL 默认指向 localhost:3306/campus_market。新环境建议使用仅有本库业务读写权限的账号。上传文件默认保存在 backend/uploads，可通过 MARKET_UPLOAD_DIR 单独指定。
 
 ```powershell
+cd backend
 mvn spring-boot:run
 ```
 
-Spring Boot 3.5.7 监听 8080，统一路径为 `/api`。在控制器中直接声明业务路径即可。MyBatis 3.0.5 的接口放在 `com.hzx.market.mapper` 并使用 `@Mapper`，XML 放在 `src/main/resources/mapper`。空项目启动时提示未找到 Mapper 属于预期情况。
-
-## 前端 · VS Code
-
-打开 `frontend`，使用 Node.js 24。在新环境首次安装执行 `npm ci`，本机已安装依赖，可直接启动。
+3. 在另一终端使用 Node.js 24 启动前端。已有依赖时可跳过 npm ci。
 
 ```powershell
+cd frontend
+npm.cmd ci
 npm.cmd run dev
 ```
 
-访问 [本地首页](http://localhost:5173/) 预览 A 版校园布告栏，使用 Vue 2.7.16 和 Element UI 2.15.14，支持分类切换和商品详情预览。Vue 2 已停止维护，选用该版本是为了兼容报告指定的 Element UI。
+打开 [拾集首页](http://localhost:5173/)。Vite 将 /api 转发至 127.0.0.1:8080，保留原 Host 供后端验证同源请求。IDEA 运行 CampusMarketApplication 时工作目录应设为 backend。
 
-开发时请求相对路径 `/api/...`，Vite 会将路径原样转发到 `http://127.0.0.1:8080`。未定义的接口返回 404。
+## 本地演示
 
-## MySQL
+演示密码为 `ShijiDemo!26`，与数据库连接密码无关。请勿将这套账号用于公开环境。
 
-启动空框架无需建库。开发数据访问功能前，请准备 MySQL 数据库和用户，在 IDEA 后端运行配置的环境变量中填写以下值。不要将密码写入源码。
+| 用户名 | 用途 |
+|---|---|
+| seller | 已认证卖家，发布教材等示例商品 |
+| buyer1、buyer2 | 已认证买家，使用不同浏览器会话测试同时预约 |
+| student | 未认证用户，可用周禾 / DEMO004 模拟认证 |
+| admin | 预置管理员，管理端待实现 |
 
-| 变量 | 用途 |
-| --- | --- |
-| DB_URL | JDBC 地址，默认连接 localhost:3306 的 campus_market 库 |
-| DB_USERNAME | 用户名，默认 campus_market |
-| DB_PASSWORD | 数据库密码，默认空 |
+另有方圆 / DEMO005、李可 / DEMO006 可用于新注册用户。每条虚构学籍只能绑定一次。
 
-配置文件为 `backend/src/main/resources/application.yml`。项目不会自动创建表或导入数据。
+教材带两个时段，初始化后的第 1、2 天生效。时段已过时，卖家可从“我的发布”编辑并补充未来时段。建议先演示取消重约，再操作双方交接确认。订单完成后商品售出，不会自动重新上架。争议中的商品保持锁定，当前版本尚无裁定入口。
 
-## 构建检查
+## 构建与隔离测试
 
-在 `frontend` 执行 `npm.cmd run build`，输出到 `dist`。在 `backend` 执行 `mvn package`，运行 Spring 和 MyBatis 加载测试并打包到 `target`。该测试不校验 MySQL 连接。
+- frontend 下执行 `npm.cmd run build`。backend 下执行 `mvn package`。未显式指定隔离测试库时，只执行基础加载测试。
+- 完整测试要求新建独立的测试库，名称为 campus_market_test_ 加数字，例如 campus_market_test_001。在该库依次导入上述两个脚本。不要复用开发或演示库。并发测试会在测试库保留订单，便于检查。
+- 在 backend 目录运行下列 PowerShell 命令。测试完成后清除本终端的测试库覆盖值。
+
+```powershell
+$env:DB_URL='jdbc:mysql://localhost:3306/campus_market_test_001?serverTimezone=Asia/Shanghai&characterEncoding=UTF-8'
+try { mvn test } finally { Remove-Item Env:DB_URL }
+```
+
+测试涵盖学籍唯一、公开资料、订单唯一、联合外键、结算与申诉防重、跨时段并发抢约、旧取消重放、留言隔离、预约回滚及到期分支。完整异常复测和论文对照实验尚未完成。
 
 
