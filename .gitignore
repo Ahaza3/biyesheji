@@ -1,0 +1,13 @@
+.idea/
+*.iml
+.vscode/
+node_modules/
+dist/
+target/
+*.log
+.env*
+application-local.yml
+
+# Local graduation documents and UI review archives
+/progress/
+/frontend/review/
