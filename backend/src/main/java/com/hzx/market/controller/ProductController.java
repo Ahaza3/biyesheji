@@ -60,8 +60,22 @@ public class ProductController {
         return ok(service.behavior((Long)session.getAttribute("uid"),id,"view"));
     }
 
+    @GetMapping("/feed")
+    public Api<?> feed(HttpSession session,@RequestParam(defaultValue="PERSONAL") String channel,
+            @RequestParam(defaultValue="0") int scene,@RequestParam(defaultValue="1") int page,
+            @RequestParam(defaultValue="10") int size){
+        if(scene<0||scene>=ProductService.SCENES.size()||page<1||size<1||size>50||
+                !Set.of("PERSONAL","HOT","LATEST").contains(channel))
+            throw error(400,"VALIDATION_FAILED","请检查栏目、场景或分页");
+        var items=products.feed((Long)session.getAttribute("uid"),channel,
+                scene==0?null:ProductService.SCENES.get(scene),size,(page-1L)*size);
+        return ok(Map.of("items",items,"batchNo",UUID.randomUUID().toString(),
+                "mode",items.isEmpty()?"EMPTY":items.get(0).get("mode"),
+                "total",items.isEmpty()?0:items.get(0).get("total")));
+    }
+
     record Impression(long productId,int position) {}
-    record Exposure(String batchNo,List<Impression> items) {}
+    record Exposure(String batchNo,String channel,List<Impression> items) {}
 
     @PostMapping("/exposures")
     @org.springframework.transaction.annotation.Transactional
@@ -69,10 +83,12 @@ public class ProductController {
         String batch=required(input.batchNo(),64,"展示批次");
         if(input.items()==null || input.items().size()>50)
             throw error(400,"VALIDATION_FAILED","展示数量无效");
+        String channel=input.channel()==null?"MARKET":input.channel();
+        if(!Set.of("PERSONAL","HOT","LATEST","MARKET").contains(channel))throw error(400,"VALIDATION_FAILED","栏目无效");
         int accepted=0;
         for(var item:input.items()) {
             if(item==null || item.position()<1) throw error(400,"VALIDATION_FAILED","展示位置无效");
-            accepted+=products.expose((Long)session.getAttribute("uid"),item.productId(),item.position(),batch);
+            accepted+=products.expose((Long)session.getAttribute("uid"),item.productId(),item.position(),batch,channel);
         }
         return ok(Map.of("acceptedCount",accepted));
     }

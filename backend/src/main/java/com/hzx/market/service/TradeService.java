@@ -13,6 +13,7 @@ import static com.hzx.market.common.Api.*;
 @Transactional(isolation=Isolation.READ_COMMITTED)
 public class TradeService {
     private final TradeMapper trades;
+    private final CommunityMapper events;
     private final ProductMapper products;
     private final AccountMapper accounts;
     private final AccountService users;
@@ -20,7 +21,8 @@ public class TradeService {
     private final ObjectMapper json;
 
     public TradeService(TradeMapper trades, ProductMapper products, AccountMapper accounts,
-                        AccountService users, ImageStore images, ObjectMapper json) {
+                        AccountService users, ImageStore images, ObjectMapper json,CommunityMapper events) {
+        this.events=events;
         this.trades=trades;
         this.products=products;
         this.accounts=accounts;
@@ -72,7 +74,7 @@ public class TradeService {
         return detail(buyer,id);
     }
 
-    private void event(Long actor,Order order,String before,String after,String title,String reason) {
+    void event(Long actor,Order order,String before,String after,String title,String reason) {
         long id=order.id();
         trades.log(actor,id,after,before,after,reason);
         String key="ORDER:"+id+":"+after;
@@ -105,7 +107,7 @@ public class TradeService {
         return Map.of("items",rows,"total",trades.count(uid,role,status),"page",page,"size",size);
     }
 
-    private Order lock(long id,Long uid) {
+    Order lock(long id,Long uid) {
         Long pid=trades.product(id);
         if(pid==null) throw unavailable();
         products.lock(pid);
@@ -114,7 +116,7 @@ public class TradeService {
         return o;
     }
 
-    private void release(Order o,String state,String pause) {
+    void release(Order o,String state,String pause) {
         if(trades.release(o.productId(),state,pause)!=1)
             throw error(409,"ORDER_CHANGED","商品状态异常，交易未变更");
     }
@@ -151,9 +153,9 @@ public class TradeService {
         return true;
     }
 
-    private void requireAdmin(long uid) {
+    public void requireAdmin(long uid) {
         if(!"ADMIN".equals(users.profile(uid).get("role")))
-            throw error(403,"FORBIDDEN","仅管理员可处理商品违规");
+            throw error(403,"FORBIDDEN","仅管理员可执行此操作");
     }
 
     public Object inspect(long uid,int page) {
@@ -173,6 +175,7 @@ public class TradeService {
         Long id=trades.active(pid);
         products.block(pid);
         products.audit(pid,admin,version,reason);
+        events.notice(trades.seller(pid),"AUDIT","PRODUCT",pid,"商品违规下架",reason,"BLOCK:"+pid+":"+version);
         String result="NONE";
         if(id!=null) {
             Order o=trades.lock(id);
@@ -220,6 +223,10 @@ public class TradeService {
 
     public Object messages(long uid,long id,long after) {
         detail(uid,id);
+        return messagePage(id,after);
+    }
+
+    Object messagePage(long id,long after){
         var rows=trades.messages(id,after);
         boolean more=rows.size()>100;
         if(more)rows.remove(100);

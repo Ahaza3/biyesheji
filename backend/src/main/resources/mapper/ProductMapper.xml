@@ -55,4 +55,71 @@
         </choose>
         DESC,p.id DESC LIMIT #{size} OFFSET #{offset}
     </select>
+    <select id="feed" resultType="map">
+        WITH
+        <if test="channel=='PERSONAL'">
+        daily AS (
+            SELECT product_id,category_id,ROW_NUMBER() OVER(
+                PARTITION BY product_id,DATE(viewed_at) ORDER BY viewed_at DESC,id DESC) seq
+            FROM browse_history WHERE user_id=#{uid} AND viewed_at>=NOW(3)-INTERVAL 30 DAY
+        ), signals AS (
+            SELECT category_id,product_id,1 points FROM daily WHERE seq=1
+            UNION ALL
+            SELECT category_id,product_id,3 FROM favorite WHERE user_id=#{uid} AND removed_at IS NULL
+            AND added_at>=NOW(3)-INTERVAL 30 DAY
+        ), interests AS (
+            SELECT category_id,SUM(points) score FROM signals
+            WHERE (SELECT COUNT(DISTINCT product_id)>=3 OR MAX(points)=3 FROM signals)
+            GROUP BY category_id ORDER BY score DESC,category_id LIMIT 3
+        ),
+        </if>
+        <if test="channel=='HOT'">
+        visits AS (
+            SELECT h.product_id,COUNT(DISTINCT h.user_id,DATE(h.viewed_at)) hits FROM browse_history h
+            JOIN product p ON p.id=h.product_id WHERE h.user_id!=p.seller_id
+            AND h.viewed_at>=NOW(3)-INTERVAL 7 DAY GROUP BY h.product_id
+        ), saves AS (
+            SELECT product_id,COUNT(*) hits FROM favorite WHERE removed_at IS NULL
+            AND added_at>=NOW(3)-INTERVAL 7 DAY GROUP BY product_id
+        ),
+        </if>
+        candidates AS (
+            SELECT CAST(p.id AS CHAR) id,p.id sortId,p.category_id categoryId,p.title,p.area,
+                CAST(p.price AS CHAR) price,p.published_at publishedAt,COUNT(*) OVER() total,
+                (SELECT file_key FROM product_image i WHERE i.product_id=p.id ORDER BY sort_no LIMIT 1) coverKey,
+                IF(EXISTS(SELECT 1 FROM meetup_slot s WHERE s.product_id=p.id AND s.removed_at IS NULL AND s.start_at>NOW(3)),
+                    'AVAILABLE','NO_SLOTS') availability,
+            <choose>
+                <when test="channel=='PERSONAL'">
+                    IF(EXISTS(SELECT 1 FROM interests),'PERSONAL','ROUND_ROBIN') mode,
+                    IF(t.score IS NULL,0,1) preferred,
+                    ROW_NUMBER() OVER(PARTITION BY t.score IS NULL ORDER BY t.score DESC,p.published_at DESC,p.id DESC) pos,
+                    ROW_NUMBER() OVER(PARTITION BY p.category_id ORDER BY p.published_at DESC,p.id DESC) turnNo
+                </when>
+                <when test="channel=='HOT'">'HOT' mode,COALESCE(v.hits,0)+3*COALESCE(f.hits,0) heat</when>
+                <otherwise>'LATEST' mode</otherwise>
+            </choose>
+            FROM product p
+            <if test="channel=='PERSONAL'">LEFT JOIN interests t ON t.category_id=p.category_id</if>
+            <if test="channel=='HOT'">LEFT JOIN visits v ON v.product_id=p.id LEFT JOIN saves f ON f.product_id=p.id</if>
+            WHERE <include refid="visible"/>
+            <if test="scenes!=null">
+                AND p.category_id IN
+                <foreach collection="scenes" item="cat" open="(" close=")" separator=",">#{cat}</foreach>
+            </if>
+            <if test="channel=='PERSONAL'">
+                AND (#{uid} IS NULL OR p.seller_id!=#{uid})
+                AND EXISTS(SELECT 1 FROM meetup_slot s WHERE s.product_id=p.id AND s.removed_at IS NULL AND s.start_at>NOW(3))
+                AND NOT EXISTS(SELECT 1 FROM penalty x WHERE x.user_id=p.seller_id AND x.revoked_at IS NULL
+                    AND x.starts_at&lt;=NOW(3) AND (x.current_type='PERMANENT' OR x.ends_at>NOW(3)))
+            </if>
+        )
+        SELECT * FROM candidates ORDER BY
+        <if test="channel=='PERSONAL'">
+            <!-- Reserve every fifth slot for discovery. A depleted group leaves no gaps. -->
+            IF(mode='ROUND_ROBIN',turnNo,IF(preferred=1,pos+FLOOR((pos-1)/4),pos*5)),categoryId,
+        </if>
+        <if test="channel=='HOT'">heat DESC,</if>
+        publishedAt DESC,sortId DESC LIMIT #{size} OFFSET #{offset}
+    </select>
 </mapper>

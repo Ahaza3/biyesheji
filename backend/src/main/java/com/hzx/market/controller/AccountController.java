@@ -23,8 +23,10 @@ public class AccountController {
 
     private final ProductMapper products;
     private final TradeMapper trades;
+    private final com.hzx.market.mapper.CommunityMapper community;
     public AccountController(AccountService accounts,AccountMapper mapper,ImageStore images,ProductMapper products,
-                             TradeMapper trades) {
+                             TradeMapper trades, com.hzx.market.mapper.CommunityMapper community) {
+        this.community=community;
         this.trades=trades;
         this.products=products;
         this.accounts=accounts;
@@ -95,6 +97,7 @@ public class AccountController {
         Long uid=(Long)session.getAttribute("uid");
         boolean allowed=orderId!=null ? uid!=null && trades.snapshotAccess(orderId,uid,key)
                 : (uid!=null && key.startsWith(uid+"-")) || mapper.publicAvatar(key) || products.visibleImage(key);
+        if(!allowed && uid!=null && "ADMIN".equals(accounts.profile(uid).get("role"))) allowed=community.canRead(uid,key);
         if(!allowed)
             throw error(404,"UNAVAILABLE","图片不可用");
         return new FileSystemResource(images.find(key));

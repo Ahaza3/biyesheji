@@ -24,9 +24,15 @@
       </svg>
     </section>
     <main>
-      <nav v-if="me.loggedIn && me.role!=='ADMIN'" class="tabs">
+      <nav v-if="me.loggedIn" class="tabs">
+        <button v-if="me.role==='ADMIN'" @click="open('admin')">管理工作台</button>
+        <template v-else>
         <button v-for="(name,key) in pages" :key="key" :aria-pressed="scope===key" @click="go(key)">{{name}}</button>
         <button @click="orderId=null;open('orders')">我的订单</button>
+        <button @click="target=null;open('cases')">我的审核</button>
+        <button @click="profile(me.id)">个人主页</button>
+        </template>
+        <button @click="open('inbox')"><i class="el-icon-bell"></i> 消息 <b class="dot" v-if="unread">{{unread}}</b></button>
       </nav>
       <section v-if="scope==='seller' && seller" class="storefront">
         <button class="link" @click="go('market')">‹ 返回集市</button>
@@ -37,6 +43,7 @@
         </div>
         <p>{{seller.bio || '还没有填写个人简介'}}</p>
         <div class="scores"><span v-for="(name,key) in scores" :key="key">{{name}} · {{seller.credit[key].count?seller.credit[key].average+' 分（'+seller.credit[key].count+'）':'暂无评价'}}</span></div>
+        <button class="link" @click="open('reviews')">查看历史评价</button>
       </section>
       <template v-if="scope==='market'">
         <form class="search" @submit.prevent="search">
@@ -53,13 +60,16 @@
           <button class="link" type="button" @click="reset">清空筛选</button>
           <button class="primary">应用</button>
         </form>
+        <nav class="tabs" aria-label="商品排序">
+          <button v-for="(label,k) in channels" :key="k" :aria-pressed="channel===k" @click="switchChannel(k)">{{label}}</button>
+        </nav>
         <div class="filters" aria-label="按场景浏览">
           <button v-for="(label,i) in labels" :key="label" :aria-pressed="group===i" @click="group=i;search()">{{label}}</button>
         </div>
       </template>
       <div class="empty" v-if="error" role="alert">{{error}} <button class="link" @click="init">重新加载</button></div>
       <p class="empty" v-else-if="loading">正在逛摊…</p>
-      <div class="empty" v-else-if="!items.length">这里还没有商品。<button class="link" @click="reset">回到全部摊位</button></div>
+      <div class="empty" v-else-if="!items.length">{{channel==='PERSONAL'&&scope==='market'?'暂无可推荐商品。':'这里还没有商品。'}}<button class="link" @click="reset">回到全部摊位</button></div>
       <div v-else class="goods">
         <button class="listing" ref="cards" v-for="(item,index) in items" :data-position="index+1" :key="item.id" @click="show(item)">
           <photo :item="item"/>
@@ -67,6 +77,7 @@
             <h3>{{item.title||'商品暂不可用'}}</h3>
             <div class="location"><i class="el-icon-location-outline"></i> {{item.area||'已隐藏'}}</div>
           </div>
+          <small class="history-time" v-if="item.heat!=null">近 7 天热度 · {{item.heat}}</small>
           <small class="history-time" v-if="item.viewedAt">浏览于 {{time(item.viewedAt)}}</small>
           <strong v-if="item.price">¥{{money(item.price)}}</strong>
           <span class="sticker" v-if="item.availability!=='AVAILABLE'">{{status(item)}}</span>
@@ -79,13 +90,17 @@
     </main>
   </div>
   <dialog ref="panel" :class="{productDetail:panel==='detail'}" aria-label="拾集" @click.self="close" @close="onClose">
+    <admin-panel v-if="panel==='admin'" :me="me" @updated="load()"/>
+    <inbox v-if="panel==='inbox'" @count="unread=$event" @jump="jump"/>
+    <my-cases v-if="panel==='cases'" :target="target"/>
+    <reviews v-if="panel==='reviews'" :profile="seller"/>
     <inspection v-if="panel==='inspection'" @updated="load()"/>
     <section v-if="panel==='hidden'">
       <h2>商品暂不可用</h2><p>重新上架后可在收藏中查看。</p>
       <button class="link" :disabled="busy" @click="favorite">取消收藏</button>
       <p role="alert" v-if="actionError">{{actionError}}</p>
     </section>
-    <orders @revisit="revisit" v-if="panel==='orders'" :initial-id="orderId" @updated="load()"/>
+    <orders @profile="profile" @revisit="revisit" v-if="panel==='orders'" :initial-id="orderId" @updated="load()"/>
     <account-panel v-if="panel==='account'" :key="me.id||'guest'" :me="me" @changed="changed"/>
     <product-form v-if="panel==='edit'" :product="selected" :categories="categories" :conditions="conditions" @saved="saved"/>
     <div v-if="panel==='detail' && selected">
@@ -114,7 +129,12 @@
           <input v-if="canBook" type="radio" name="slot" v-model="slot" :value="s.id" @change="requestNo=''">
           {{s.place}}<br>{{time(s.startAt)}} 至 {{time(s.endAt)}}
         </label>
-        <div v-if="scope==='products' && selected.tradeStatus==='FREE' && selected.auditStatus==='NORMAL'">
+        <div v-if="scope==='products' && selected.tradeStatus==='FREE' && selected.auditStatus==='BLOCKED'">
+          <p>请按审核意见修改商品并保存，再提交复核。</p>
+          <button class="primary" @click="open('edit')">修改商品</button>
+          <button class="link" @click="resubmit" :disabled="busy">提交复核</button>
+        </div>
+        <div v-else-if="scope==='products' && selected.tradeStatus==='FREE' && selected.auditStatus==='NORMAL'">
           <button class="primary" @click="open('edit')">编辑商品</button>
           <button class="link" @click="pause" :disabled="busy">{{selected.pauseReason==='NONE'?'暂停预约':'重新上架'}}</button>
         </div>
@@ -122,6 +142,7 @@
           <button v-if="canBook" class="primary" :disabled="busy" @click="book">{{!me.loggedIn?'登录后预约':!me.verified?'认证后预约':'立即预约'}}</button>
           <button class="link" :disabled="busy" @click="favorite">{{selected.favorited?'取消收藏':'收藏商品'}}</button>
         </div>
+        <report-form v-if="me.role==='USER'&&selected.sellerId!==me.id" :product-id="selected.id"/>
         <p v-if="actionError" role="alert">{{actionError}}</p>
       </section>
     </div>
@@ -132,6 +153,11 @@
 </template>
 
 <script>
+import AdminPanel from './components/AdminPanel.vue'
+import Inbox from './components/Inbox.vue'
+import MyCases from './components/MyCases.vue'
+import Reviews from './components/Reviews.vue'
+import ReportForm from './components/ReportForm.vue'
 import Photo from './components/Photo.vue'
 import Inspection from './components/Inspection.vue'
 import Orders from './components/Orders.vue'
@@ -145,11 +171,12 @@ import './market.css'
 const defaults=()=>({keyword:'',categoryId:'',conditionCode:'',minPrice:'',maxPrice:''})
 const uniqueId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
 export default {
-  components:{Photo,AccountPanel,ProductForm,Orders,Inspection},
+  components:{AdminPanel,Inbox,MyCases,Reviews,ReportForm,Photo,AccountPanel,ProductForm,Orders,Inspection},
   computed:{
     canBook(){return this.selected && this.selected.sellerId!==this.me.id && this.selected.availability==='AVAILABLE' && this.me.role!=='ADMIN'}
   },
   data:()=>({
+    unread:0,target:null,channel:'PERSONAL',channels:{PERSONAL:'为你推荐',LATEST:'最新发布',HOT:'热门好物'},
     shared:'',seller:null,scores:{overall:'综合信用',buyer:'买家信用',seller:'卖家信用'},
     labels:['全部摊位','自习室','宿舍里','去户外','兴趣角'],
     pages:{market:'逛集市',favorites:'我的收藏',history:'浏览历史',products:'我的发布'},
@@ -158,12 +185,46 @@ export default {
     page:1,total:0,items:[],loading:true,busy:false,error:'',actionError:'',notice:'',
     panel:'',selected:null,image:0,sequence:0,slot:null,requestNo:'',orderId:null
   }),
-  created(){this.init();window.addEventListener('session-lost',this.sessionLost)},
-  beforeDestroy(){window.removeEventListener('session-lost',this.sessionLost);this.observer?.disconnect();clearTimeout(this.timer)},
+  watch:{'me.id'(){this.unread=0;this.poll()}},
+  created(){
+    this.pollTimer=setInterval(this.poll,30000)
+    document.addEventListener('visibilitychange',this.poll)
+    this.init();window.addEventListener('session-lost',this.sessionLost)},
+  beforeDestroy(){clearInterval(this.pollTimer);document.removeEventListener('visibilitychange',this.poll);window.removeEventListener('session-lost',this.sessionLost);this.observer?.disconnect();clearTimeout(this.timer)},
   methods:{
+    async poll(){
+      const id=this.me.id
+      if(!id||document.hidden)return
+      try{
+        const data=await api('/notifications/unread-count')
+        if(this.me.role==='USER' && this.me.id===id){
+          const profile=await api('/me')
+          if(profile.id!==id){this.sessionLost();return}
+          if(this.me.id===id)this.me.tradeRestricted=profile.tradeRestricted
+        }
+        if(id===this.me.id)this.unread=data.total
+      }catch(e){if(this.panel==='inbox')this.tell(e.message)}
+    },
+    async profile(id){
+      try{this.storefront(await api('/users/'+id))}catch(e){this.close();this.tell(e.message)}
+    },
+    jump(n){
+      if(n.targetType==='ORDER'){this.orderId=String(n.targetId);this.open('orders')}
+      else if(n.targetType==='PRODUCT'){this.scope='products';this.load(1);this.show({id:n.targetId,title:'我的商品'})}
+      else if(['REPORT','PENALTY'].includes(n.targetType)){this.target=n;this.open('cases')}
+      else this.open('account')
+    },
+    async resubmit(){
+      this.busy=true
+      try{
+        await api('/products/'+this.selected.id+'/resubmit','POST',{version:this.selected.version})
+        this.close();this.load();this.tell('已提交复核')
+      }catch(e){this.actionError=e.message}finally{this.busy=false}
+    },
     money(value){return String(value).replace(/\.00$/,'')},
     time(value){return value.slice(0,16).replace('T',' ')},
     status(item){
+      if(item.auditStatus==='PENDING')return '等待复核'
       if(item.auditStatus==='BLOCKED')return '违规下架'
       if(item.tradeStatus==='SOLD')return '已售'
       if(item.tradeStatus==='RESERVED')return '已预约'
@@ -211,8 +272,9 @@ export default {
       this.tell(msg)
     },
     go(scope){this.scope=scope;this.load(1)},
-    reset(){this.filters=defaults();this.group=0;this.scope='market';this.search()},
-    search(){this.query={...this.filters,scene:this.group};this.load(1)},
+    switchChannel(k){this.channel=k;this.filters=defaults();this.search()},
+    reset(){this.channel='LATEST';this.filters=defaults();this.group=0;this.scope='market';this.search()},
+    search(){if(Object.values(this.filters).some(v=>v!==''))this.channel='';else if(!this.channel)this.channel='LATEST';this.query={...this.filters,scene:this.group};this.load(1)},
     trackVisible(seq){
       if(seq!==this.sequence || !window.IntersectionObserver)return
       const batchNo=uniqueId()
@@ -227,7 +289,7 @@ export default {
           items.push({productId:this.items[i].id,position:i+1})
           this.observer.unobserve(entry.target)
         }
-        if(items.length)api('/exposures','POST',{batchNo,items}).catch(()=>{})
+        if(items.length)api('/exposures','POST',{batchNo,items,channel:this.scope==='market'&&this.channel||'MARKET'}).catch(()=>{})
       },{threshold:0.5})
       cards.forEach(card=>this.observer.observe(card))
     },
@@ -241,7 +303,9 @@ export default {
       if(this.scope==='seller')params.set('sellerId',this.seller.id)
       else if(market)for(const [key,val] of Object.entries(this.query))if(val!=='')params.set(key,val)
       try{
-        const result=await api((market?'/products':'/me/'+this.scope)+'?'+params)
+        const feed=this.scope==='market'&&this.channel
+        if(feed)params.set('channel',this.channel)
+        const result=await api((feed?'/feed':market?'/products':'/me/'+this.scope)+'?'+params)
         if(seq!==this.sequence)return
         if(page>1&&!result.items.length)return this.load(page-1)
         this.items=result.items
@@ -292,6 +356,7 @@ export default {
     },
     async book(){
       if(!this.me.verified){this.open('account');return}
+      if(this.me.tradeRestricted){this.actionError='当前账号限制交易';return}
       if(!this.slot){this.actionError='请先选择面交时段';return}
       if(!this.requestNo)this.requestNo=uniqueId()
       this.busy=true

@@ -1,0 +1,224 @@
+package com.hzx.market;
+
+import com.hzx.market.common.Api.Failure;
+import com.hzx.market.service.*;
+import com.hzx.market.service.GovernanceService.*;
+import com.hzx.market.mapper.*;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import java.util.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest
+@Transactional
+@EnabledIfEnvironmentVariable(named="DB_URL", matches="jdbc:mysql://localhost:3306/campus_market_test_[0-9]+.*")
+class CommunityTest {
+    @Autowired TradeService trade;
+    @Autowired CommunityService community;
+    @Autowired GovernanceService governance;
+    @Autowired ProductMapper products;
+    @Autowired ProductService market;
+    @Autowired AccountService accounts;
+    @Autowired GovernanceMapper admin;
+    @Autowired CommunityMapper social;
+    @Autowired JdbcTemplate db;
+
+    long number(String sql){return db.queryForObject(sql,Long.class);}
+    long id(Object row,String key){return Long.parseLong(((Map<?,?>)row).get(key).toString());}
+    long book(){
+        long slot=number("SELECT MIN(id) FROM meetup_slot WHERE product_id=2");
+        return id(trade.book(2,new TradeService.Booking(2,slot,1,UUID.randomUUID().toString())),"orderId");
+    }
+    long dispute(long oid){
+        trade.send(2,oid,"private");
+        trade.act(1,oid,"confirm",null);
+        return id(trade.act(2,oid,"disputes",new TradeService.Action("reason",null,null)),"disputeId");
+    }
+    Decision result(String action){return new Decision(action,"reason",null,null,null,null,null);}
+
+    @Test void claimAndClose(){
+        long oid=book(),d=dispute(oid);
+        var proof=new CommunityService.Proof("proof",null);
+        community.append(1,d,proof);
+        community.append(2,d,proof);
+        assertEquals(1,((List<?>)community.evidence(1,d,false,1)).size());
+        assertThrows(Failure.class,()->community.messages(5,d,0));
+        assertThrows(Failure.class,()->community.append(3,d,proof));
+        community.claim(5,d);
+        assertEquals(2,((List<?>)community.evidence(5,d,true,1)).size());
+        assertTrue(community.messages(5,d,0).toString().contains("private"));
+        community.decide(5,d,"COMPLETE","ok");
+        community.decide(5,d,"COMPLETE","ok");
+        assertEquals(1,number("SELECT COUNT(*) FROM settlement WHERE order_id="+oid));
+        assertThrows(Failure.class,()->community.messages(5,d,0));
+        assertThrows(Failure.class,()->community.append(1,d,proof));
+        assertThrows(Failure.class,()->community.decide(5,d,"CANCEL","no"));
+        community.review(2,oid,new CommunityService.Review(4,null,null));
+    }
+
+    @Test void cancelRequiresRelist(){
+        long d=dispute(book());
+        community.claim(5,d);
+        community.decide(5,d,"CANCEL","no");
+        assertEquals("RULING",products.lock(2).get("pause_reason"));
+        assertEquals(1,id(admin.stats(null,null),"cancelledCount")-number("SELECT COUNT(*) FROM trade_order WHERE status='CANCELLED' AND product_id<>2"));
+    }
+
+    @Test void reviewPrivacyAndModeration(){
+        long oid=book();
+        trade.send(2,oid,"not selected");
+        long mid=id(trade.send(1,oid,"selected"),"id");
+        trade.act(1,oid,"confirm",null);
+        trade.act(2,oid,"confirm",null);
+        var review=new CommunityService.Review(1,List.of("tag"),"blind");
+        long rid=id(community.review(2,oid,review),"id");
+        assertTrue(social.reviews(1,null,0).isEmpty());
+        assertFalse(community.notifications(1,null,false,1).toString().contains("blind"));
+        community.review(1,oid,new CommunityService.Review(5,null,null));
+        assertEquals(1,social.reviews(1,"SELLER",0).size());
+        long report=id(governance.report(1,new Report("MALICIOUS","problem",null,rid,null,oid,List.of(mid),null)),"reportId");
+        assertFalse(governance.reportDetail(null,report).toString().contains("not selected"));
+        governance.resolve(5,report,result("INVALIDATE"));
+        assertTrue(social.reviews(1,"SELLER",0).isEmpty());
+        assertEquals(1,social.reviews(2,"BUYER",0).size());
+        assertThrows(Failure.class,()->community.review(2,oid,review));
+    }
+
+    @Test void singleReviewDeadline(){
+        long oid=book();
+        trade.act(1,oid,"confirm",null);
+        trade.act(2,oid,"confirm",null);
+        var review=new CommunityService.Review(4,null,null);
+        community.review(1,oid,review);
+        db.update("UPDATE trade_order SET completed_at=NOW(3)-INTERVAL 7 DAY WHERE id=?",oid);
+        assertTrue(social.due().contains(oid));
+        community.publishDue(oid);
+        assertEquals(1,social.reviews(2,null,0).size());
+        assertThrows(Failure.class,()->community.review(2,oid,review));
+    }
+
+    @Test void restrictionsAndAppeals(){
+        long p=id(governance.impose(5,new Penalty(1,null,"TEMP",7,"a")),"id");
+        long q=id(governance.impose(5,new Penalty(1,null,"PERMANENT",null,"b")),"id");
+        assertThrows(Failure.class,this::book);
+        long first=id(governance.appeal(1,p,new Appeal("a",null)),"appealId");
+        governance.decideAppeal(5,first,new Decision(null,null,null,"REDUCE","ok","WARNING",null));
+        assertEquals(true,accounts.profile(1).get("tradeRestricted"));
+        long second=id(governance.appeal(1,q,new Appeal("b",null)),"appealId");
+        governance.decideAppeal(5,second,new Decision(null,null,null,"REVOKE","ok",null,null));
+        assertEquals(false,accounts.profile(1).get("tradeRestricted"));
+        assertThrows(Failure.class,()->governance.appeal(1,q,new Appeal("c",null)));
+    }
+
+    @Test void auditVersion(){
+        trade.takedown(5,2,1,"fix");
+        assertThrows(Failure.class,()->governance.submit(1,2,2));
+        db.update("UPDATE product SET title='corrected',version=3 WHERE id=2");
+        governance.submit(1,2,3);
+        long a=id(admin.audits(null,2L,"PENDING",0).get(0),"id");
+        assertThrows(Failure.class,()->governance.audit(5,a,new Decision("APPROVE","ok",3,null,null,null,null)));
+        governance.audit(5,a,new Decision("APPROVE","ok",4,null,null,null,null));
+        assertEquals("NORMAL",products.lock(2).get("audit_status"));
+    }
+
+    @Test void notificationBoundary(){
+        social.notice(1,"SYSTEM","ACCOUNT",1,"first","body","a");
+        long through=id(community.counts(1),"throughId");
+        social.notice(1,"SYSTEM","ACCOUNT",1,"next","body","b");
+        social.notice(2,"SYSTEM","ACCOUNT",2,"other","body","c");
+        community.read(1,null,through);
+        assertEquals(1,social.notifications(1,"SYSTEM",true,Long.MAX_VALUE,0).size());
+        assertEquals(1,social.notifications(2,"SYSTEM",true,Long.MAX_VALUE,0).size());
+        assertThrows(Failure.class,()->community.read(2,through,through));
+    }
+
+    @Test void selectedMessagesOnly(){
+        long oid=book();
+        trade.send(2,oid,"first");
+        long other=number("SELECT MIN(id) FROM meetup_slot WHERE product_id=1");
+        long next=id(trade.book(2,new TradeService.Booking(1,other,1,"second")),"orderId");
+        long mid=id(trade.send(1,next,"secret"),"id");
+        assertThrows(Failure.class,()->governance.report(2,new Report("THREAT","bad",null,null,1L,oid,null,null)));
+        assertThrows(Failure.class,()->governance.report(2,new Report("HARASS","bad",null,null,1L,oid,List.of(mid),null)));
+        assertThrows(Failure.class,()->governance.report(3,new Report("ABUSE","bad",null,null,1L,oid,null,null)));
+    }
+
+    @Test void hiddenTextKeepsStars(){
+        long oid=book();
+        trade.act(1,oid,"confirm",null);
+        trade.act(2,oid,"confirm",null);
+        var review=new CommunityService.Review(3,null,"original");
+        long rid=id(community.review(2,oid,review),"id");
+        community.review(1,oid,review);
+        long report=id(governance.report(1,new Report("ABUSE","bad",null,rid,null,oid,null,null)),"reportId");
+        governance.resolve(5,report,result("HIDE"));
+        var published=social.reviews(1,"SELLER",0).get(0);
+        assertNull(published.get("body"));
+        assertEquals(3,id(published,"stars"));
+        assertEquals(1,number("SELECT COUNT(*) FROM review WHERE recipient_id=1 AND invalidated_at IS NULL"));
+    }
+
+    @Test void warningAndUpholdPreserveExistingOrder(){
+        governance.impose(5,new Penalty(2,null,"WARNING",null,"warn"));
+        long oid=book();
+        long pid=id(governance.impose(5,new Penalty(2,null,"TEMP",3,"hold")),"id");
+        var original=admin.penalties(2,pid,0).get(0).get("endsAt");
+        long aid=id(governance.appeal(2,pid,new Appeal("why",null)),"appealId");
+        governance.decideAppeal(5,aid,new Decision(null,null,null,"UPHOLD","verified",null,null));
+        assertEquals(original,admin.penalties(2,pid,0).get(0).get("endsAt"));
+        assertEquals(true,accounts.profile(2).get("tradeRestricted"));
+        trade.act(2,oid,"confirm",null);
+        trade.act(1,oid,"confirm",null);
+        assertEquals("COMPLETED",trade.detail(2,oid).get("status"));
+    }
+
+    @Test void thresholdAndAvailability(){
+        for(long pid:new long[]{1,1,2})market.behavior(2L,pid,"view");
+        assertEquals("ROUND_ROBIN",products.feed(2L,"PERSONAL",null,10,0).get(0).get("mode"));
+        market.behavior(2L,3,"view");
+        market.pause(1,1,1,true);
+        products.clearSlots(2);
+        var items=products.feed(2L,"PERSONAL",null,20,0);
+        assertEquals("PERSONAL",items.get(0).get("mode"));
+        assertTrue(items.stream().noneMatch(row->Set.of("1","2","12").contains(row.get("id"))));
+        assertEquals(items.size(),items.stream().map(row->row.get("id")).distinct().count());
+        assertTrue(products.feed(2L,"LATEST",null,20,0).stream().anyMatch(row->"2".equals(row.get("id"))));
+    }
+
+    @Test void statisticsByEventTime(){
+        var from=java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).minusMinutes(5);
+        long before=id(admin.stats(from,null),"completedCount");
+        long oid=book();
+        trade.act(1,oid,"confirm",null);
+        trade.act(2,oid,"confirm",null);
+        var stats=admin.stats(from,null);
+        assertEquals(before+1,id(stats,"completedCount"));
+        var rows=admin.orders(null,"COMPLETED","completedAt",from,null,0);
+        assertEquals(before+1,rows.size());
+        assertEquals(rows.stream().map(r->(java.math.BigDecimal)r.get("agreedPrice")).reduce(java.math.BigDecimal.ZERO,java.math.BigDecimal::add),stats.get("simulatedAmount"));
+        assertEquals(0,id(admin.stats(from,from),"completedCount"));
+    }
+
+    @Test void ranking(){
+        assertEquals("ROUND_ROBIN",products.feed(null,"PERSONAL",null,10,0).get(0).get("mode"));
+        market.behavior(2L,2,"view");
+        market.behavior(2L,2,"view");
+        market.behavior(null,2,"view");
+        market.behavior(1L,2,"view");
+        market.behavior(2L,2,"favorite");
+        assertEquals(4,id(products.feed(2L,"HOT",null,10,0).get(0),"heat"));
+        for(int i=0;i<10;i++){
+            db.update("INSERT INTO product(seller_id,category_id,title,description,price,area,condition_code,published_at) SELECT seller_id,category_id,title,description,price,area,condition_code,NOW() FROM product WHERE id=2");
+            db.update("INSERT INTO meetup_slot(product_id,start_at,end_at,place) VALUES(LAST_INSERT_ID(),NOW()+INTERVAL 1 DAY,NOW()+INTERVAL 2 DAY,'a')");
+        }
+        var rows=products.feed(2L,"PERSONAL",null,10,0);
+        assertEquals("PERSONAL",rows.get(0).get("mode"));
+        assertEquals(8,rows.stream().filter(row->id(row,"preferred")==1).count());
+        market.behavior(2L,2,"remove");
+        assertEquals(1,id(products.feed(2L,"HOT",null,10,0).get(0),"heat"));
+    }
+}

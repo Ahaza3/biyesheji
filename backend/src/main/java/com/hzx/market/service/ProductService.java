@@ -91,7 +91,7 @@ public class ProductService {
         var row=products.lock(id);
         if(row==null || ((Number)row.get("seller_id")).longValue()!=uid)
             throw error(404,"UNAVAILABLE","商品不可用");
-        if(!"FREE".equals(row.get("trade_status")) || !"NORMAL".equals(row.get("audit_status"))
+        if(!"FREE".equals(row.get("trade_status")) || "PENDING".equals(row.get("audit_status"))
                 || !Objects.equals(version,row.get("version")))
             throw error(409,"PRODUCT_CHANGED","商品已锁定或已更新，请刷新后重试");
         return row;
@@ -99,7 +99,9 @@ public class ProductService {
 
     @Transactional
     public Map<String,Object> pause(long uid,long id,Integer version,boolean pause) {
-        editable(uid,id,version);
+        var p=editable(uid,id,version);
+        if(!"NORMAL".equals(p.get("audit_status")))throw error(409,"AUDIT_REQUIRED","商品需先通过复核");
+        if(!pause && Boolean.TRUE.equals(users.profile(uid).get("tradeRestricted")))throw error(403,"TRADE_RESTRICTED","当前账号限制交易");
         products.pause(id,pause?"SELLER":"NONE");
         return Map.of("version",version+1);
     }

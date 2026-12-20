@@ -15,10 +15,15 @@ public class AccountService {
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
     private final String dummy = encoder.encode(java.util.UUID.randomUUID().toString());
 
-    public AccountService(AccountMapper accounts) { this.accounts = accounts; }
+    private final com.hzx.market.mapper.CommunityMapper events;
+    public AccountService(AccountMapper accounts,com.hzx.market.mapper.CommunityMapper events) {
+        this.accounts=accounts;
+        this.events=events;
+    }
 
     public record Login(String username, String password) {}
 
+    @Transactional
     public Map<String,Object> register(Login input) {
         String name = required(input.username(),64,"用户名");
         String password = input.password();
@@ -30,7 +35,9 @@ public class AccountService {
         } catch (DuplicateKeyException e) {
             throw error(409,"USERNAME_TAKEN","用户名已被使用");
         }
-        return Map.of("userId",String.valueOf(accounts.credentials(name).id()),"nickname","新同学");
+        long id=accounts.credentials(name).id();
+        events.notice(id,"SYSTEM","ACCOUNT",id,"欢迎来到拾集","在个人中心完成校园认证后即可发布与预约闲置。","WELCOME:"+id);
+        return Map.of("userId",String.valueOf(id),"nickname","新同学");
     }
 
     public long authenticate(Login input) {

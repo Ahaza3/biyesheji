@@ -22,6 +22,7 @@
       <button class="link" @click="list(page)">‹ 我的订单</button>
       <h2>{{state[order.status]}}</h2>
       <small>订单 #{{order.orderId}} · {{order.myRole==='BUYER'?'卖家':'买家'}} {{order.counterparty}}</small>
+      <button class="link" @click="$emit('profile',order.counterpartyId)">查看对方主页</button>
       <h3>{{order.snapshot.title}}</h3>
       <p>¥{{order.agreedPrice}} · {{order.snapshot.conditionCode}} · {{order.snapshot.place}}<br>
         {{time(order.startAt)}} 至 {{time(order.endAt)}}</p>
@@ -64,6 +65,7 @@
         <input v-model.trim="body" placeholder="协调面交时间和地点" required maxlength="2000">
         <button class="link" :disabled="busy">发送留言</button>
       </form>
+      <order-community :key="order.orderId+order.status" :order="order" :messages="messages" @updated="run(()=>refresh(order.orderId))"/>
     </template>
     <p v-if="busy && !order" role="status">正在读取订单…</p>
     <p role="alert" v-if="error">{{error}} <button class="link" @click="order?run(()=>refresh(order.orderId)):list(page)">刷新</button></p>
@@ -71,9 +73,10 @@
 </template>
 <script>
 import {api,upload} from '../api/client'
+import OrderCommunity from './OrderCommunity.vue'
 import Photo from './Photo.vue'
 export default {
-  components:{Photo},
+  components:{Photo,OrderCommunity},
   props:['initialId'],
   data:()=>({role:'',status:'',order:null,items:[],total:0,page:1,messages:[],busy:false,error:'',mode:'',sellerAction:'',body:'',reason:'',
     state:{WAITING:'待交接',ONE_CONFIRMED:'单方已确认',COMPLETED:'已完成',CANCELLED:'已取消',DISPUTED:'争议处理中'}}),

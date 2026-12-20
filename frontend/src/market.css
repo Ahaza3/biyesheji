@@ -81,3 +81,19 @@ button:disabled{opacity:.55;cursor:wait}
  dialog section{padding:20px}
  .criteria input,.criteria select{max-width:44%}
 }
+.case{overflow-wrap:anywhere}
+.case summary{cursor:pointer;color:var(--blue);font-size:14px;padding:10px 0}
+.case .tabs{gap:16px;font-size:14px;margin:18px 0}
+.case input[type=checkbox],.case .tag{display:inline;width:auto;margin-right:5px;accent-color:var(--blue)}
+.case .tag{font-size:13px}
+.case .pair select{flex:1}
+.case .proof{display:block;max-width:100%;max-height:290px;margin:8px auto;object-fit:contain}
+.case textarea{min-height:76px;margin-bottom:10px}
+.case .stars button{font-size:28px;color:#b66500;padding-right:7px}
+.case .slot{line-height:1.6}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:20px}
+.metrics button{text-align:left;background:white;border:1px solid var(--ink);padding:12px;box-shadow:2px 3px var(--ink);border-radius:8px;font-size:14px}
+.metrics b{display:block;margin-top:10px;color:var(--blue);font-size:21px}
+.dot{color:#bd3719}
+dialog:has(.case){width:min(94vw,565px)}
+@media(max-width:600px){.case .pair:has(input[type=date]){display:block}.case .pair label{margin-bottom:10px}}

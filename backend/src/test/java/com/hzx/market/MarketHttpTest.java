@@ -35,6 +35,16 @@ class MarketHttpTest {
             .contentType("application/json").content(body));
     }
 
+    @Test void communityRoutes() throws Exception {
+        for(String path:new String[]{"disputes","reports","appeals","orders","stats","product-audits"}){
+            call(1,get("/admin/"+path),"").andExpect(status().isForbidden());
+            call(5,get("/admin/"+path),"").andExpect(status().isOk());
+        }
+        call(0,get("/notifications"),"").andExpect(status().isUnauthorized());
+        call(2,post("/orders/1/reviews"),"{\"stars\":1.5}").andExpect(status().isBadRequest());
+        call(0,get("/feed").param("channel","HOT"),"").andExpect(status().isOk());
+    }
+
     @Test void gateAndPrivacy() throws Exception {
         call(0,post("/orders"),"{}").andExpect(status().isUnauthorized());
         call(0,post("/products"),"{}").andExpect(status().isUnauthorized());

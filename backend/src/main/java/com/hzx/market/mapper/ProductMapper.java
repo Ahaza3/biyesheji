@@ -11,6 +11,7 @@ public interface ProductMapper {
 
     List<Map<String,Object>> list(Query q);
     long count(Query q);
+    List<Map<String,Object>> feed(Long uid,String channel,List<Integer> scenes,int size,long offset);
 
     @Select("SELECT file_key FROM product_image WHERE product_id=#{id} ORDER BY sort_no")
     List<String> images(long id);
@@ -29,11 +30,11 @@ public interface ProductMapper {
 
     @Insert("""
         INSERT INTO product_exposure(user_id,product_id,category_id,channel,position,shown_at,batch_no)
-        SELECT #{uid},id,category_id,'MARKET',#{position},NOW(3),#{batch}
+        SELECT #{uid},id,category_id,#{channel},#{position},NOW(3),#{batch}
         FROM product WHERE id=#{pid} AND trade_status='FREE' AND audit_status='NORMAL' AND pause_reason='NONE'
         ON DUPLICATE KEY UPDATE batch_no=product_exposure.batch_no
         """)
-    int expose(Long uid,long pid,int position,String batch);
+    int expose(Long uid,long pid,int position,String batch,String channel);
 
     @Select("""
         SELECT CAST(p.id AS CHAR) id,p.title,p.version,p.trade_status tradeStatus,

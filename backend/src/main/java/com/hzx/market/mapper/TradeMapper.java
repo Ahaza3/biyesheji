@@ -66,6 +66,9 @@ public interface TradeMapper {
           o.buyer_confirmed_at buyerConfirmedAt,o.seller_confirmed_at sellerConfirmedAt,
           o.due_at dueAt,o.cancel_source cancelSource, d.trigger_type triggerType,
           IF(d.applicant_id=#{uid},d.reason,NULL) myDisputeReason,
+          d.decision_reason decisionReason,
+          (o.completed_at>NOW(3)-INTERVAL 7 DAY AND NOT EXISTS(SELECT 1 FROM review r WHERE r.order_id=o.id AND r.author_id=#{uid})) canReview,
+          (SELECT r.id FROM review r WHERE r.order_id=o.id AND r.recipient_id=#{uid} AND r.published_at<=NOW(3) AND r.invalidated_at IS NULL) receivedReviewId,
           o.cancel_reason cancelReason,o.completed_at completedAt,
           o.cancelled_at cancelledAt,o.completion_type completionType, CAST(d.id AS CHAR) disputeId
         FROM trade_order o JOIN account a ON a.id=IF(o.buyer_id=#{uid},o.seller_id,o.buyer_id)
@@ -130,13 +133,13 @@ public interface TradeMapper {
 
     @Insert("""
         INSERT INTO operation_log(actor_id,actor_type,target_type,target_id,order_id,action,from_state,to_state,reason)
-        VALUES(#{uid},IF(#{uid} IS NULL,'SYSTEM','USER'),'ORDER',#{id},#{id},#{action},#{before},#{after},#{reason})
+        VALUES(#{uid},IF(#{uid} IS NULL,'SYSTEM',(SELECT role FROM account WHERE id=#{uid})),'ORDER',#{id},#{id},#{action},#{before},#{after},#{reason})
         """)
     void log(Long uid,long id,String action,String before,String after,String reason);
 
     @Insert("""
         INSERT INTO notification(recipient_id,category,event_key,title,body,target_type,target_id)
-        VALUES(#{uid},'TRADE',#{key},#{title},'请进入订单详情查看','ORDER',#{id})
+        VALUES(#{uid},IF(#{key} LIKE 'MESSAGE:%','INTERACTION','TRADE'),#{key},#{title},'请进入订单详情查看','ORDER',#{id})
         """)
     void notifyUser(long uid,long id,String key,String title);
 
