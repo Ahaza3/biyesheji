@@ -6,11 +6,11 @@
 </template>
 <script>
 export default {
-  props:['item'],
+  props:['item','orderId'],
   data:()=>({failed:false,loaded:false}),
   computed:{
     demo(){return /^demo-\d+$/.test(this.item.coverKey)},
-    url(){return this.demo?'/items.png':this.item.coverKey?'/api/files/'+this.item.coverKey:''},
+    url(){return this.demo?'/items.png':this.item.coverKey?'/api/files/'+this.item.coverKey+(this.orderId?'?orderId='+this.orderId:''):''},
     style(){
       const n=Number(this.item.coverKey?.slice(5))
       return !this.demo?{}:{width:'404%',height:'303%',maxWidth:'none',left:-(n%4)*101-.5+'%',top:-Math.floor(n/4)*101-.5+'%'}

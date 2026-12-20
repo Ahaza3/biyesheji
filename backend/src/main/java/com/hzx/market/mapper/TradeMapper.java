@@ -10,6 +10,16 @@ public interface TradeMapper {
                  LocalDateTime buyerConfirmedAt,LocalDateTime sellerConfirmedAt,LocalDateTime dueAt) {}
     record Prior(long id,long productId,long slotId,int version) {}
 
+    @Select("SELECT id FROM trade_order WHERE active_product_id=#{pid} FOR UPDATE")
+    Long active(long pid);
+
+    @Select("""
+        SELECT EXISTS(SELECT 1 FROM trade_order
+          WHERE id=#{orderId} AND (buyer_id=#{uid} OR seller_id=#{uid})
+          AND JSON_CONTAINS(snapshot,JSON_QUOTE(#{key}),'$.images'))
+        """)
+    boolean snapshotAccess(long orderId,long uid,String key);
+
     @Select("SELECT seller_id FROM product WHERE id=#{id}")
     Long seller(long id);
 
@@ -50,20 +60,29 @@ public interface TradeMapper {
 
     @Select("""
         SELECT CAST(o.id AS CHAR) orderId,CAST(o.product_id AS CHAR) productId,o.status,
+          CAST(a.id AS CHAR) counterpartyId, CONCAT('/api/files/',a.avatar_key) counterpartyAvatar,
           IF(o.buyer_id=#{uid},'BUYER','SELLER') myRole,a.nickname counterparty,
           CAST(o.agreed_price AS CHAR) agreedPrice,o.snapshot,o.start_at startAt,o.end_at endAt,
           o.buyer_confirmed_at buyerConfirmedAt,o.seller_confirmed_at sellerConfirmedAt,
-          o.due_at dueAt,o.cancel_reason cancelReason,o.completed_at completedAt,
+          o.due_at dueAt,o.cancel_source cancelSource, d.trigger_type triggerType,
+          IF(d.applicant_id=#{uid},d.reason,NULL) myDisputeReason,
+          o.cancel_reason cancelReason,o.completed_at completedAt,
           o.cancelled_at cancelledAt,o.completion_type completionType, CAST(d.id AS CHAR) disputeId
         FROM trade_order o JOIN account a ON a.id=IF(o.buyer_id=#{uid},o.seller_id,o.buyer_id)
         LEFT JOIN dispute d ON d.order_id=o.id
-        WHERE (o.buyer_id=#{uid} OR o.seller_id=#{uid}) AND (#{id} IS NULL OR o.id=#{id})
+        WHERE (o.buyer_id=#{uid} OR o.seller_id=#{uid})
+        AND (#{role} IS NULL OR (#{role}='BUYER' AND o.buyer_id=#{uid}) OR (#{role}='SELLER' AND o.seller_id=#{uid}))
+        AND (#{status} IS NULL OR o.status=#{status}) AND (#{id} IS NULL OR o.id=#{id})
         ORDER BY o.id DESC LIMIT #{size} OFFSET #{offset}
         """)
-    List<Map<String,Object>> list(long uid,Long id,int size,long offset);
+    List<Map<String,Object>> list(long uid,Long id,int size,long offset,String role,String status);
 
-    @Select("SELECT COUNT(*) FROM trade_order WHERE buyer_id=#{uid} OR seller_id=#{uid}")
-    long count(long uid);
+    @Select("""
+        SELECT COUNT(*) FROM trade_order o WHERE (o.buyer_id=#{uid} OR o.seller_id=#{uid})
+        AND (#{role} IS NULL OR (#{role}='BUYER' AND o.buyer_id=#{uid}) OR (#{role}='SELLER' AND o.seller_id=#{uid}))
+        AND (#{status} IS NULL OR o.status=#{status})
+        """)
+    long count(long uid,String role,String status);
 
     @Update("""
         UPDATE trade_order SET status='CANCELLED',cancel_source=#{source},cancel_reason=#{reason},
@@ -134,7 +153,7 @@ public interface TradeMapper {
     void send(long id,long uid,String body);
 
     @Select("""
-        SELECT CAST(m.id AS CHAR) id,a.nickname,m.body,m.created_at createdAt
+        SELECT CAST(m.id AS CHAR) id,a.nickname,CONCAT('/api/files/',a.avatar_key) avatarUrl,m.body,m.created_at createdAt
         FROM order_message m JOIN account a ON a.id=m.sender_id
         WHERE m.order_id=#{id} AND m.id>#{after} ORDER BY m.id LIMIT 101
         """)

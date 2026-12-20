@@ -3,6 +3,7 @@ package com.hzx.market.controller;
 import com.hzx.market.common.Api;
 import com.hzx.market.mapper.AccountMapper;
 import com.hzx.market.mapper.ProductMapper;
+import com.hzx.market.mapper.TradeMapper;
 import com.hzx.market.service.*;
 import jakarta.servlet.http.*;
 import org.springframework.http.*;
@@ -21,7 +22,10 @@ public class AccountController {
     private final ImageStore images;
 
     private final ProductMapper products;
-    public AccountController(AccountService accounts,AccountMapper mapper,ImageStore images,ProductMapper products) {
+    private final TradeMapper trades;
+    public AccountController(AccountService accounts,AccountMapper mapper,ImageStore images,ProductMapper products,
+                             TradeMapper trades) {
+        this.trades=trades;
         this.products=products;
         this.accounts=accounts;
         this.mapper=mapper;
@@ -86,8 +90,12 @@ public class AccountController {
     }
 
     @GetMapping(value="/files/{key}",produces="image/png")
-    public FileSystemResource image(@PathVariable String key,HttpSession session) {
-        if(!key.startsWith(session.getAttribute("uid")+"-") && !mapper.publicAvatar(key) && !products.visibleImage(key))
+    public FileSystemResource image(@PathVariable String key,HttpSession session,
+                                    @RequestParam(required=false) Long orderId) {
+        Long uid=(Long)session.getAttribute("uid");
+        boolean allowed=orderId!=null ? uid!=null && trades.snapshotAccess(orderId,uid,key)
+                : (uid!=null && key.startsWith(uid+"-")) || mapper.publicAvatar(key) || products.visibleImage(key);
+        if(!allowed)
             throw error(404,"UNAVAILABLE","图片不可用");
         return new FileSystemResource(images.find(key));
     }

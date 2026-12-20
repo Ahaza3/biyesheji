@@ -21,8 +21,9 @@ public class TradeController {
     }
 
     @GetMapping
-    public Api<?> list(HttpSession session,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="10") int size) {
-        return Api.ok(service.list(user(session),page,size));
+    public Api<?> list(HttpSession session,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="10") int size,
+                       @RequestParam(required=false) String myRole,@RequestParam(required=false) String status) {
+        return Api.ok(service.list(user(session),page,size,myRole,status));
     }
 
     @GetMapping("/{id}")

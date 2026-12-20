@@ -20,7 +20,7 @@
       <label>描述<textarea v-model.trim="draft.description" required maxlength="10000"></textarea></label>
       <label>商品图片 · 首张为封面<input type="file" multiple accept="image/png,image/jpeg" @change="add" :disabled="busy"></label>
       <div class="thumbs"><div v-for="(key,i) in draft.imageKeys" :key="i">
-        <photo :item="{coverKey:key}"/><button type="button" @click="draft.imageKeys.splice(i,1)">移除</button>
+        <photo :item="{coverKey:key}"/><button v-if="i" type="button" @click="draft.imageKeys.unshift(...draft.imageKeys.splice(i,1))">设为封面</button><button type="button" @click="draft.imageKeys.splice(i,1)">移除</button>
       </div></div>
       <div v-for="(slot,i) in draft.slots" :key="'slot'+i" class="slot">
         <label>面交地点<input required v-model="slot.place" maxlength="160"></label>
@@ -29,7 +29,7 @@
         <button type="button" class="link" @click="draft.slots.splice(i,1)">移除此时段</button>
       </div>
       <button type="button" class="link" @click="draft.slots.push({place:draft.area,startAt:'',endAt:''})">＋ 添加面交时段</button>
-      <small v-if="!draft.slots.length">未设置时段，商品可浏览、收藏，暂不可预约。</small>
+      <small v-if="!draft.slots.length">未设置时段，暂不可预约。</small>
       <p v-if="error" role="alert">{{error}}</p>
       <button class="primary" :disabled="busy">{{draft.id?'保存修改':'确认发布'}}</button>
     </form>
@@ -58,7 +58,10 @@ export default {
       try{
         const fields=['title','categoryId','price','description','area','conditionCode','imageKeys','slots','version','model','edition','faultText']
         const body=Object.fromEntries(fields.map(k=>[k,this.draft[k]]))
-        await api(id?'/products/'+id:'/products',id?'PUT':'POST',body)
+        if(id && JSON.stringify(this.product.slots)===JSON.stringify(body.slots))delete body.slots
+        if(id && body.slots && this.product.slots.some(old=>!body.slots.some(s=>s.id===old.id)) &&
+          !window.confirm('保存将移除未保留的面交时段，是否继续？'))return
+        await api(id?'/products/'+id:'/products',id?'PATCH':'POST',body)
         this.$emit('saved')
       }catch(err){this.error=err.message}finally{this.busy=false}
     }

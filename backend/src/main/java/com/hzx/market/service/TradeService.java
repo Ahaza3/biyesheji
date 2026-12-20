@@ -83,22 +83,26 @@ public class TradeService {
     private static Failure unavailable() {return error(404,"UNAVAILABLE","当前无法查看该内容");}
 
     private Map<String,Object> decode(Map<String,Object> row) {
+        row=new HashMap<>(row);
         try {row.put("snapshot",json.readTree(row.get("snapshot").toString()));}
         catch(JsonProcessingException e){throw new IllegalStateException(e);}
         return row;
     }
 
     public Map<String,Object> detail(long uid,long id) {
-        var rows=trades.list(uid,id,1,0);
+        var rows=trades.list(uid,id,1,0,null,null);
         if(rows.isEmpty()) throw unavailable();
         return decode(rows.get(0));
     }
 
-    public Object list(long uid,int page,int size) {
+    public Object list(long uid,int page,int size,String role,String status) {
+        if((role!=null && !Set.of("BUYER","SELLER").contains(role)) ||
+           (status!=null && !Set.of("WAITING","ONE_CONFIRMED","DISPUTED","CANCELLED","COMPLETED").contains(status)))
+            throw error(400,"VALIDATION_FAILED","不支持的订单筛选条件");
         if(page<1 || size<1 || size>50) throw error(400,"VALIDATION_FAILED","分页参数有误");
-        var rows=trades.list(uid,null,size,(page-1L)*size);
-        rows.forEach(this::decode);
-        return Map.of("items",rows,"total",trades.count(uid),"page",page,"size",size);
+        var rows=trades.list(uid,null,size,(page-1L)*size,role,status);
+        rows=rows.stream().map(this::decode).toList();
+        return Map.of("items",rows,"total",trades.count(uid,role,status),"page",page,"size",size);
     }
 
     private Order lock(long id,Long uid) {
@@ -145,6 +149,47 @@ public class TradeService {
         if("WAITING".equals(o.status()))cancel(o,null,"时段结束满两小时未确认",null);
         else dispute(o,null,"单方确认满回应期限",null);
         return true;
+    }
+
+    private void requireAdmin(long uid) {
+        if(!"ADMIN".equals(users.profile(uid).get("role")))
+            throw error(403,"FORBIDDEN","仅管理员可处理商品违规");
+    }
+
+    public Object inspect(long uid,int page) {
+        requireAdmin(uid);
+        if(page<1) throw error(400,"VALIDATION_FAILED","页码无效");
+        return products.inspect((page-1L)*20);
+    }
+
+    // The product lock also serializes this action with bookings, confirmations and expiry.
+    public Object takedown(long admin,long pid,int version,String input) {
+        requireAdmin(admin);
+        String reason=required(input,2000,"下架原因");
+        var product=products.lock(pid);
+        if(product==null) throw unavailable();
+        if(!Objects.equals(version,product.get("version")) || !"NORMAL".equals(product.get("audit_status")))
+            throw error(409,"PRODUCT_CHANGED","商品状态已变化，请刷新后核对");
+        Long id=trades.active(pid);
+        products.block(pid);
+        products.audit(pid,admin,version,reason);
+        String result="NONE";
+        if(id!=null) {
+            Order o=trades.lock(id);
+            result=o.status();
+            if("WAITING".equals(result)) {
+                if(trades.cancel(id,"TAKEDOWN","商品违规下架")!=1) throw unavailable();
+                release(o,"FREE","NONE");
+                result="CANCELLED";
+                event(null,o,o.status(),result,"违规下架，预约已取消","TAKEDOWN");
+            } else if("ONE_CONFIRMED".equals(result)) {
+                trades.freeze(id);
+                trades.dispute(id,null,"TAKEDOWN","商品违规下架");
+                result="DISPUTED";
+                event(null,o,o.status(),result,"违规下架，订单转入争议","TAKEDOWN");
+            }
+        }
+        return Map.of("auditStatus","BLOCKED","orderStatus",result);
     }
 
     public void expire(long id) {expire(lock(id,null));}

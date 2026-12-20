@@ -17,6 +17,28 @@
 .board .filters button{font-size:14px;min-height:37px;padding:0 16px}
 .location{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding-right:95px}
 .sticker{position:absolute;top:24px;left:6px;background:#ffdc55;padding:4px 10px;font-size:13px}
+.identity,.scores{display:flex;align-items:center;gap:10px;flex-wrap:wrap;overflow-wrap:anywhere}
+.identity b,.identity h2{min-width:0;overflow-wrap:anywhere}
+.face{display:inline-grid;place-items:center;border-radius:50%;width:30px;height:30px;background:#ffdb50;color:var(--ink);object-fit:cover;vertical-align:middle}
+.storefront{text-align:center;margin:0 auto 38px;overflow-wrap:anywhere}
+.storefront .identity,.scores{justify-content:center}
+.storefront .face{width:52px;height:52px;font-size:22px}
+.storefront p{margin:8px 0}
+.seller-link{margin-top:16px}
+.seller-link small,.storefront small{margin:0;font-size:12px;color:#216555;background:#dcf4e7;padding:4px 8px;border-radius:12px}
+.scores{font-size:13px;color:#516079}
+.history-time{display:block;color:#516079;font-weight:400;font-size:12px;margin-top:14px;margin-bottom:30px}
+.snapshots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.inspection{overflow-wrap:anywhere}
+.share{font-size:13px;color:var(--blue);margin-top:8px}
+.productDetail small{overflow-wrap:anywhere}
+@media(max-width:600px){
+ dialog.productDetail{width:100%;height:100dvh;max-width:none;max-height:none;margin:0;border-radius:0}
+ .productDetail .close{position:fixed}
+ .productDetail .detail-actions{position:sticky;bottom:0;background:var(--paper);padding:10px 0 max(10px,env(safe-area-inset-bottom));border-top:1px dashed #abb5c7}
+ .productDetail .detail-actions .primary{min-width:45%}
+}
+.orders summary{cursor:pointer;color:var(--blue);font-weight:bold}
 .empty{text-align:center;padding:50px 0}
 .notice{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:var(--ink);color:white;border-radius:28px;padding:10px 24px;z-index:3}
 dialog{width:min(92vw,440px);overscroll-behavior:contain}

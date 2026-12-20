@@ -11,6 +11,7 @@ export async function api(path, method = 'GET', body) {
   if (!response.ok || !result.data) {
     const error = new Error(result.message || '服务暂不可用，请刷新后重试')
     error.code = result.code
+    if(['SESSION_EXPIRED','LOGIN_REQUIRED'].includes(error.code))window.dispatchEvent(new Event('session-lost'))
     throw error
   }
   if (result.data.csrfToken) token = result.data.csrfToken

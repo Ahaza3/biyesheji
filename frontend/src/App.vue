@@ -5,7 +5,8 @@
       <div class="logo"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 12h28l3 24H3Z" fill="currentColor"/><path d="M12 14Q12-6 24 4Q28 7 28 14" stroke="currentColor" fill="none" stroke-width="3"/><path d="M12 21q8 14 16 0" fill="none" stroke="var(--paper)" stroke-width="3"/></svg>拾集</div>
       <span>校园二手布告栏</span>
       <div class="right">
-        <button @click="publish" class="publish">＋ 发布闲置</button>
+        <button v-if="me.role==='ADMIN'" class="publish" @click="open('inspection')">商品巡查</button>
+        <button v-else @click="publish" class="publish">＋ 发布闲置</button>
         <button class="user" @click="open('account')">
           <img v-if="me.avatarUrl" :src="me.avatarUrl" alt=""><i v-else aria-hidden="true" class="el-icon-user"></i>
           <span>{{me.loggedIn?me.nickname:'登录 / 注册'}}</span>
@@ -23,10 +24,20 @@
       </svg>
     </section>
     <main>
-      <nav v-if="me.loggedIn" class="tabs">
+      <nav v-if="me.loggedIn && me.role!=='ADMIN'" class="tabs">
         <button v-for="(name,key) in pages" :key="key" :aria-pressed="scope===key" @click="go(key)">{{name}}</button>
         <button @click="orderId=null;open('orders')">我的订单</button>
       </nav>
+      <section v-if="scope==='seller' && seller" class="storefront">
+        <button class="link" @click="go('market')">‹ 返回集市</button>
+        <div class="identity">
+          <img v-if="seller.avatarUrl" class="face" :src="seller.avatarUrl" alt="">
+          <span v-else class="face">{{seller.nickname.slice(0,1)}}</span>
+          <h2>{{seller.nickname}}</h2><small>{{seller.verified?'校园已认证':'未认证'}}</small>
+        </div>
+        <p>{{seller.bio || '还没有填写个人简介'}}</p>
+        <div class="scores"><span v-for="(name,key) in scores" :key="key">{{name}} · {{seller.credit[key].count?seller.credit[key].average+' 分（'+seller.credit[key].count+'）':'暂无评价'}}</span></div>
+      </section>
       <template v-if="scope==='market'">
         <form class="search" @submit.prevent="search">
           <i class="el-icon-search"></i>
@@ -56,6 +67,7 @@
             <h3>{{item.title||'商品暂不可用'}}</h3>
             <div class="location"><i class="el-icon-location-outline"></i> {{item.area||'已隐藏'}}</div>
           </div>
+          <small class="history-time" v-if="item.viewedAt">浏览于 {{time(item.viewedAt)}}</small>
           <strong v-if="item.price">¥{{money(item.price)}}</strong>
           <span class="sticker" v-if="item.availability!=='AVAILABLE'">{{status(item)}}</span>
         </button>
@@ -66,8 +78,14 @@
       </nav>
     </main>
   </div>
-  <dialog ref="panel" aria-label="拾集" @click.self="close" @close="panel='';selected=null">
-    <orders v-if="panel==='orders'" :initial-id="orderId" @updated="load()"/>
+  <dialog ref="panel" :class="{productDetail:panel==='detail'}" aria-label="拾集" @click.self="close" @close="onClose">
+    <inspection v-if="panel==='inspection'" @updated="load()"/>
+    <section v-if="panel==='hidden'">
+      <h2>商品暂不可用</h2><p>重新上架后可在收藏中查看。</p>
+      <button class="link" :disabled="busy" @click="favorite">取消收藏</button>
+      <p role="alert" v-if="actionError">{{actionError}}</p>
+    </section>
+    <orders @revisit="revisit" v-if="panel==='orders'" :initial-id="orderId" @updated="load()"/>
     <account-panel v-if="panel==='account'" :key="me.id||'guest'" :me="me" @changed="changed"/>
     <product-form v-if="panel==='edit'" :product="selected" :categories="categories" :conditions="conditions" @saved="saved"/>
     <div v-if="panel==='detail' && selected">
@@ -77,7 +95,14 @@
           <button v-for="(key,i) in selected.imageKeys" :key="i" @click="image=i"><photo :item="{coverKey:key}"/></button>
         </div>
         <h2>{{selected.title}}</h2>
-        <p class="meta">{{selected.sellerName}} · {{selected.viewCount}} 次浏览</p>
+        <button class="share" v-if="scope!=='products'" @click="share">复制商品链接</button>
+        <small v-if="shared" role="status">{{shared}}</small>
+        <button class="identity seller-link" @click="storefront(selected.seller)">
+          <img v-if="selected.seller.avatarUrl" :src="selected.seller.avatarUrl" alt="" class="face">
+          <span v-else class="face">{{selected.sellerName.slice(0,1)}}</span>
+          <b>{{selected.sellerName}}</b><small v-if="selected.seller.verified">校园已认证</small><span>›</span>
+        </button>
+        <p class="meta">{{selected.viewCount}} 次浏览</p>
         <strong>¥{{money(selected.price)}}</strong>　{{selected.conditionCode}} · {{selected.area}}
         <p class="desc">{{selected.description}}</p>
         <p v-if="selected.edition">版次 · {{selected.edition}}</p>
@@ -93,10 +118,10 @@
           <button class="primary" @click="open('edit')">编辑商品</button>
           <button class="link" @click="pause" :disabled="busy">{{selected.pauseReason==='NONE'?'暂停预约':'重新上架'}}</button>
         </div>
-        <template v-else>
+        <div class="detail-actions" v-else-if="scope!=='products' && me.role!=='ADMIN'">
           <button v-if="canBook" class="primary" :disabled="busy" @click="book">{{!me.loggedIn?'登录后预约':!me.verified?'认证后预约':'立即预约'}}</button>
           <button class="link" :disabled="busy" @click="favorite">{{selected.favorited?'取消收藏':'收藏商品'}}</button>
-        </template>
+        </div>
         <p v-if="actionError" role="alert">{{actionError}}</p>
       </section>
     </div>
@@ -108,6 +133,7 @@
 
 <script>
 import Photo from './components/Photo.vue'
+import Inspection from './components/Inspection.vue'
 import Orders from './components/Orders.vue'
 import AccountPanel from './components/AccountPanel.vue'
 import ProductForm from './components/ProductForm.vue'
@@ -119,11 +145,12 @@ import './market.css'
 const defaults=()=>({keyword:'',categoryId:'',conditionCode:'',minPrice:'',maxPrice:''})
 const uniqueId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
 export default {
-  components:{Photo,AccountPanel,ProductForm,Orders},
+  components:{Photo,AccountPanel,ProductForm,Orders,Inspection},
   computed:{
     canBook(){return this.selected && this.selected.sellerId!==this.me.id && this.selected.availability==='AVAILABLE' && this.me.role!=='ADMIN'}
   },
   data:()=>({
+    shared:'',seller:null,scores:{overall:'综合信用',buyer:'买家信用',seller:'卖家信用'},
     labels:['全部摊位','自习室','宿舍里','去户外','兴趣角'],
     pages:{market:'逛集市',favorites:'我的收藏',history:'浏览历史',products:'我的发布'},
     conditions:['全新','99新','95新','9成新','8成新','7成新','其他'],
@@ -131,12 +158,13 @@ export default {
     page:1,total:0,items:[],loading:true,busy:false,error:'',actionError:'',notice:'',
     panel:'',selected:null,image:0,sequence:0,slot:null,requestNo:'',orderId:null
   }),
-  created(){this.init()},
-  beforeDestroy(){this.observer?.disconnect();clearTimeout(this.timer)},
+  created(){this.init();window.addEventListener('session-lost',this.sessionLost)},
+  beforeDestroy(){window.removeEventListener('session-lost',this.sessionLost);this.observer?.disconnect();clearTimeout(this.timer)},
   methods:{
     money(value){return String(value).replace(/\.00$/,'')},
     time(value){return value.slice(0,16).replace('T',' ')},
     status(item){
+      if(item.auditStatus==='BLOCKED')return '违规下架'
       if(item.tradeStatus==='SOLD')return '已售'
       if(item.tradeStatus==='RESERVED')return '已预约'
       return item.availability==='NO_SLOTS'?'暂无可约时间':'暂停预约'
@@ -144,18 +172,40 @@ export default {
     tell(msg){this.notice=msg;clearTimeout(this.timer);this.timer=setTimeout(()=>this.notice='',3000)},
     open(panel){this.panel=panel;this.actionError='';this.$refs.panel.showModal();this.$refs.panel.scrollTop=0},
     close(){this.$refs.panel.close()},
+    onClose(){if(!this.$refs.panel.open){this.panel='';this.selected=null}},
+    async share(){
+      const url=new URL('/',location.origin)
+      url.searchParams.set('product',this.selected.id)
+      try{await navigator.clipboard.writeText(url.href);this.shared='链接已复制'}
+      catch{this.shared=url.href}
+    },
+    async sessionLost(){
+      if(this.recovering)return
+      this.recovering=true
+      this.close()
+      this.me={};this.items=[];this.seller=null;this.scope='market'
+      this.tell('会话已变化，请重新确认登录状态')
+      try{await this.init()}finally{this.recovering=false}
+    },
     async init(){
       try{
         this.me=await api('/me')
         this.categories=(await api('/categories')).categories
         if(!this.me.loggedIn)this.scope='market'
         await this.load()
+        const url=new URL(location.href)
+        const id=url.searchParams.get('product')
+        if(id && /^\d+$/.test(id)){
+          url.searchParams.delete('product')
+          history.replaceState(null,'',url)
+          await this.show({id,title:'商品详情'})
+        }
       }catch(e){this.error=e.message}
     },
     changed(me,msg){
       this.me=me
       if(me.loggedIn && this.selected){
-        if(!me.verified){this.$nextTick(()=>this.open('account'));return}
+        if(!me.verified && me.role!=='ADMIN'){this.$nextTick(()=>this.open('account'));return}
         this.show(this.selected)
       }else{this.close();this.go('market')}
       this.tell(msg)
@@ -186,9 +236,10 @@ export default {
       const seq=++this.sequence
       this.error=''
       this.loading=true
-      const market=this.scope==='market'
+      const market=this.scope==='market' || this.scope==='seller'
       const params=new URLSearchParams({page,size:12})
-      if(market)for(const [key,val] of Object.entries(this.query))if(val!=='')params.set(key,val)
+      if(this.scope==='seller')params.set('sellerId',this.seller.id)
+      else if(market)for(const [key,val] of Object.entries(this.query))if(val!=='')params.set(key,val)
       try{
         const result=await api((market?'/products':'/me/'+this.scope)+'?'+params)
         if(seq!==this.sequence)return
@@ -200,22 +251,43 @@ export default {
       }catch(e){if(seq===this.sequence)this.error=e.message}
       finally{if(seq===this.sequence)this.loading=false}
     },
+    storefront(profile){
+      this.seller=profile
+      this.close()
+      this.go('seller')
+    },
+    async revisit(id){
+      try{
+        const p=await api('/products/'+id)
+        this.scope='market'
+        this.load(1)
+        await this.show(p)
+      }catch(e){this.close();this.tell(e.message)}
+    },
     async show(item){
       if(this.busy)return
-      if(!item.title){this.tell('商品暂不可用');return}
+      if(!item.title){
+        if(this.scope==='favorites'){this.selected=item;this.open('hidden')}
+        else this.tell('商品暂不可用')
+        return
+      }
       this.busy=true
       const mine=this.scope==='products'
       const seq=this.sequence
       try{
         const p=await api((mine?'/me':'')+'/products/'+item.id)
         if(seq!==this.sequence)return
+        this.shared=''
         this.selected=p
         this.slot=null
         this.requestNo=''
         this.image=0
         this.open('detail')
         if(!mine)p.viewCount=(await api('/products/'+item.id+'/views','POST')).viewCount
-      }catch(e){this.tell(e.message)}
+      }catch(e){
+        if(e.code==='UNAVAILABLE'){this.close();this.load()}
+        this.tell(e.message)
+      }
       finally{this.busy=false}
     },
     async book(){
@@ -241,12 +313,14 @@ export default {
       const p=this.selected
       try{
         p.favorited=(await api('/me/favorites/'+p.id,p.favorited?'DELETE':'PUT')).favorited
+        if(this.panel==='hidden')this.close()
         if(this.scope==='favorites')this.load()
       }catch(e){this.actionError=e.message}
       finally{this.busy=false}
     },
     publish(){
       if(!this.me.loggedIn||!this.me.verified){this.open('account');return}
+      if(this.me.tradeRestricted){this.tell('当前账号限制交易');return}
       this.selected=null
       this.open('edit')
     },

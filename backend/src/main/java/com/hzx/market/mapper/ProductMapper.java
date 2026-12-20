@@ -35,6 +35,24 @@ public interface ProductMapper {
         """)
     int expose(Long uid,long pid,int position,String batch);
 
+    @Select("""
+        SELECT CAST(p.id AS CHAR) id,p.title,p.version,p.trade_status tradeStatus,
+               p.audit_status auditStatus,a.nickname sellerName,o.status orderStatus
+        FROM product p JOIN account a ON a.id=p.seller_id
+        LEFT JOIN trade_order o ON o.active_product_id=p.id
+        WHERE p.audit_status='NORMAL' ORDER BY p.id DESC LIMIT 20 OFFSET #{offset}
+        """)
+    List<Map<String,Object>> inspect(long offset);
+
+    @Update("UPDATE product SET audit_status='BLOCKED',version=version+1 WHERE id=#{id}")
+    void block(long id);
+
+    @Insert("""
+        INSERT INTO product_audit(product_id,admin_id,product_version,action,result,reason,decided_at)
+        VALUES(#{id},#{admin},#{version},'TAKEDOWN','BLOCKED',#{reason},NOW(3))
+        """)
+    void audit(long id,long admin,int version,String reason);
+
     @Select("SELECT * FROM product WHERE id=#{id} FOR UPDATE")
     Map<String,Object> lock(long id);
 

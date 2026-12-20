@@ -1,6 +1,8 @@
 package com.hzx.market.service;
 
 import com.hzx.market.mapper.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
@@ -14,9 +16,11 @@ public class ProductService {
     private final AccountMapper accounts;
     private final AccountService users;
     private final ImageStore images;
+    private final ObjectMapper json;
     public static final List<List<Integer>> SCENES=List.of(List.of(),List.of(1,2),List.of(1,4),List.of(3,5,6),List.of(2,7));
 
-    public ProductService(ProductMapper products, AccountMapper accounts, AccountService users, ImageStore images) {
+    public ProductService(ProductMapper products, AccountMapper accounts, AccountService users, ImageStore images, ObjectMapper json) {
+        this.json=json;
         this.products=products;
         this.accounts=accounts;
         this.users=users;
@@ -45,12 +49,14 @@ public class ProductService {
             if(!visible && !"mine".equals(q.scope())) {
                 row.keySet().retainAll(Set.of("id","addedAt","viewedAt"));
                 row.put("availability","HIDDEN");
+                row.put("favorited","favorites".equals(q.scope()));
                 continue;
             }
             row.put("availability",!visible?"HIDDEN":flag(row.get("hasSlots"))?"AVAILABLE":"NO_SLOTS");
             row.put("favorited",flag(row.get("favorited")));
             row.remove("hasSlots");
             if(q.id()!=null) {
+                row.put("seller",users.publicProfile(Long.parseLong(row.get("sellerId").toString())));
                 row.put("imageKeys",products.images(q.id()));
                 row.put("slots",products.slots(q.id()));
             }
@@ -81,13 +87,14 @@ public class ProductService {
         return Map.of("viewCount",((Number)p.get("view_count")).longValue()+1);
     }
 
-    private void editable(long uid,long id,Integer version) {
+    private Map<String,Object> editable(long uid,long id,Integer version) {
         var row=products.lock(id);
         if(row==null || ((Number)row.get("seller_id")).longValue()!=uid)
             throw error(404,"UNAVAILABLE","商品不可用");
         if(!"FREE".equals(row.get("trade_status")) || !"NORMAL".equals(row.get("audit_status"))
                 || !Objects.equals(version,row.get("version")))
             throw error(409,"PRODUCT_CHANGED","商品已锁定或已更新，请刷新后重试");
+        return row;
     }
 
     @Transactional
@@ -97,8 +104,35 @@ public class ProductService {
         return Map.of("version",version+1);
     }
 
+    private static final Set<String> EDIT_FIELDS=Set.of("categoryId","title","description","price",
+            "conditionCode","area","edition","model","faultText","imageKeys","slots","version");
+
+    @Transactional
+    public Map<String,Object> patch(long uid,long id,ObjectNode input,boolean onlySlots) {
+        if(!input.path("version").isIntegralNumber() || !input.path("version").canConvertToInt()
+                || input.size()<2 || (onlySlots && (!input.has("slots") || input.size()!=2)))
+            throw error(400,"VALIDATION_FAILED","需提交版本及有效的修改内容");
+        accounts.lock(uid);
+        editable(uid,id,input.get("version").intValue());
+        var q=new Query("mine",uid,id,null,null,null,null,null,null,null,1,0);
+        ObjectNode merged=json.valueToTree(read(q));
+        merged.retain(EDIT_FIELDS);
+        input.fields().forEachRemaining(field->{
+            if(!EDIT_FIELDS.contains(field.getKey())) throw error(400,"VALIDATION_FAILED","不能修改该字段");
+            merged.set(field.getKey(),field.getValue());
+        });
+        Draft draft;
+        try { draft=json.convertValue(merged,Draft.class); }
+        catch(IllegalArgumentException e){throw error(400,"VALIDATION_FAILED","商品字段格式错误");}
+        return persist(uid,id,draft,input.has("slots"));
+    }
+
     @Transactional
     public Map<String,Object> save(long uid,Long id,Draft p) {
+        return persist(uid,id,p,true);
+    }
+
+    private Map<String,Object> persist(long uid,Long id,Draft p,boolean replaceSlots) {
         accounts.lock(uid);
         var profile=users.profile(uid);
         if(!"USER".equals(profile.get("role")) || !Boolean.TRUE.equals(profile.get("verified")))
@@ -123,22 +157,23 @@ public class ProductService {
                 images.find(key);
             }
         }
-        for(Slot s:p.slots()) {
+        if(replaceSlots) for(Slot s:p.slots()) {
             if(s==null || s.startAt()==null || s.endAt()==null || !s.startAt().isAfter(LocalDateTime.now(ZoneId.of("Asia/Shanghai")))
                     || !s.endAt().isAfter(s.startAt()))
                 throw error(400,"INVALID_SLOT","时间须在未来，且结束晚于开始");
             required(s.place(),160,"面交地点");
         }
-        if(id==null) {
+        boolean creating=id==null;
+        if(creating) {
             products.insert(uid,p);
             id=products.insertedId();
         } else {
             products.update(id,p);
             products.clearImages(id);
-            products.clearSlots(id);
+            if(replaceSlots) products.clearSlots(id);
         }
         for(int i=0;i<p.imageKeys().size();i++) products.image(id,p.imageKeys().get(i),i);
-        for(Slot s:p.slots()) products.slot(id,s);
-        return Map.of("id",String.valueOf(id),"version",p.version()==null?1:p.version()+1);
+        if(replaceSlots) for(Slot s:p.slots()) products.slot(id,s);
+        return Map.of("id",String.valueOf(id),"version",creating?1:p.version()+1);
     }
 }

@@ -41,9 +41,11 @@ class TradeTest {
         return Long.parseLong((String)((Map<?,?>)service.book(user,booking)).get("orderId"));
     }
 
-    @Test void twoBuyersAndReplay() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints={0,1})
+    void twoBuyersAndReplay(int secondSlot) throws Exception {
         long pid=fixture();
-        Booking[] attempts={booking(pid,0),booking(pid,1)};
+        Booking[] attempts={booking(pid,0),booking(pid,secondSlot)};
         var start=new CyclicBarrier(2);
         var pool=Executors.newFixedThreadPool(2);
         try {
@@ -60,6 +62,9 @@ class TradeTest {
             assertTrue((a>0) != (b>0));
             long winner=a>0?2:3, other=5-winner, id=a+b;
             assertEquals(id,book(winner,attempts[(int)winner-2]));
+            var list=(Map<?,?>) service.list(winner,1,10,"BUYER","WAITING");
+            var newest=(Map<?,?>)((List<?>)list.get("items")).get(0);
+            assertEquals(service.detail(winner,id).get("snapshot"),newest.get("snapshot"));
             assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM trade_order WHERE product_id=?",Integer.class,pid));
             service.send(winner,id,"hello");
             assertThrows(Failure.class,()->service.messages(other,id,0));
@@ -67,8 +72,12 @@ class TradeTest {
             service.act(winner,id,"cancel",action);
             long next=book(other,booking(pid,0));
             service.act(winner,id,"cancel",action);
+            assertThrows(Failure.class,()->service.send(other,id,"old order"));
+            assertThrows(Failure.class,()->service.messages(winner,next,0));
+            assertThrows(Failure.class,()->service.send(winner,next,"not mine"));
             assertEquals(next,db.queryForObject("SELECT id FROM trade_order WHERE active_product_id=?",Long.class,pid));
             service.act(1,next,"confirm",null);
+            assertThrows(Failure.class,()->service.act(other,next,"cancel",action));
             Object first=service.detail(1,next).get("dueAt");
             service.act(1,next,"confirm",null);
             assertEquals(first,service.detail(1,next).get("dueAt"));
@@ -78,6 +87,92 @@ class TradeTest {
             assertEquals("SOLD",db.queryForObject("SELECT trade_status FROM product WHERE id=?",String.class,pid));
         } finally {pool.shutdownNow();}
     }
+
+    @Test void actorAndStateChecks() {
+        long pid=fixture();
+        Booking intent=booking(pid,0);
+        assertThrows(Failure.class,()->book(1,intent));
+        assertThrows(Failure.class,()->book(4,intent));
+        assertThrows(Failure.class,()->book(5,intent));
+        long id=book(2,intent);
+        assertThrows(Failure.class,()->service.act(2,id,"cancel",new Action(" ",null,null)));
+        assertThrows(Failure.class,()->service.act(1,id,"cancel",new Action("reason",null,null)));
+        assertThrows(Failure.class,()->service.act(2,id,"disputes",new Action("reason",null,null)));
+        assertThrows(Failure.class,()->service.messages(5,id,0));
+        assertThrows(Failure.class,()->service.takedown(3,pid,2,"forbidden"));
+        assertEquals("WAITING",service.detail(2,id).get("status"));
+        service.act(1,id,"cancel",new Action("unavailable","RESUME",null));
+        assertThrows(Failure.class,()->book(3,booking(pid,0)));
+        long other=book(3,booking(pid,1));
+        assertNotEquals(id,other);
+        service.act(1,other,"cancel",new Action("unavailable","RESUME",null));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM meetup_slot WHERE product_id=? AND removed_at IS NULL",Integer.class,pid));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs={1,2})
+    void eitherPartyCanDispute(long applicant) {
+        long pid=fixture(),id=book(2,booking(pid,0));
+        service.act(2,id,"confirm",null);
+        Object first=service.detail(2,id).get("buyerConfirmedAt");
+        service.act(applicant,id,"disputes",new Action("check handover",null,List.of()));
+        service.expire(id);
+        assertThrows(Failure.class,()->service.act(1,id,"confirm",null));
+        assertEquals("DISPUTED",service.detail(1,id).get("status"));
+        assertEquals(first,service.detail(2,id).get("buyerConfirmedAt"));
+        assertNull(service.detail(1,id).get("dueAt"));
+        assertEquals(applicant,db.queryForObject("SELECT applicant_id FROM dispute WHERE order_id=?",Long.class,id));
+        assertEquals("RESERVED",db.queryForObject("SELECT trade_status FROM product WHERE id=?",String.class,pid));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"WAITING","ONE_CONFIRMED","DISPUTED","COMPLETED"})
+    void takedownUsesActualConfirmations(String initial) {
+        long pid=fixture(),id=book(2,booking(pid,0));
+        if(!initial.equals("WAITING")) service.act(2,id,"confirm",null);
+        if(initial.equals("COMPLETED")) service.act(1,id,"confirm",null);
+        if(initial.equals("DISPUTED")) service.act(1,id,"disputes",new Action("reason",null,null));
+        int version=booking(pid,0).version();
+        service.takedown(5,pid,version,"removed");
+        assertEquals("BLOCKED",db.queryForObject("SELECT audit_status FROM product WHERE id=?",String.class,pid));
+        var result=service.detail(2,id);
+        switch(initial) {
+            case "WAITING" -> {
+                assertEquals("CANCELLED",result.get("status"));
+                service.act(2,id,"cancel",new Action("again",null,null));
+                assertThrows(Failure.class,()->book(3,booking(pid,1)));
+            }
+            case "COMPLETED" -> assertEquals("COMPLETED",result.get("status"));
+            default -> {
+                assertEquals("DISPUTED",result.get("status"));
+                assertEquals(initial.equals("DISPUTED")?"MANUAL":"TAKEDOWN",result.get("triggerType"));
+            }
+        }
+        assertEquals(initial.equals("COMPLETED")?1:0,db.queryForObject("SELECT COUNT(*) FROM settlement WHERE order_id=?",Integer.class,id));
+    }
+
+    @Test void snapshotIsImmutableAcrossCancellationAndResale() {
+        long pid=fixture();
+        db.update("INSERT INTO product_image(product_id,file_key,sort_no) VALUES(?, 'snapshot-photo.png', 0)",pid);
+        long old=book(2,booking(pid,0));
+        service.act(1,old,"cancel",new Action("change price","PAUSE",null));
+        assertThrows(Failure.class,()->book(3,booking(pid,1)));
+        db.update("UPDATE product SET price=50,description='revised',condition_code='used',pause_reason='NONE',version=version+1 WHERE id=?",pid);
+        db.update("UPDATE product_image SET file_key='other.png' WHERE product_id=?",pid);
+        long current=book(3,booking(pid,1));
+        var original=service.detail(2,old);
+        var revised=service.detail(3,current);
+        assertEquals("30.00",original.get("agreedPrice"));
+        assertEquals("50.00",revised.get("agreedPrice"));
+        var snapshot=(com.fasterxml.jackson.databind.JsonNode)original.get("snapshot");
+        assertEquals("snapshot",snapshot.path("description").asText());
+        assertEquals("new",snapshot.path("conditionCode").asText());
+        assertTrue(mapper.snapshotAccess(old,2,"snapshot-photo.png"));
+        assertFalse(mapper.snapshotAccess(old,3,"snapshot-photo.png"));
+        assertFalse(mapper.snapshotAccess(current,3,"snapshot-photo.png"));
+    }
+
+    @Autowired com.hzx.market.mapper.TradeMapper mapper;
 
     @Test void rollbackAndDeadlines() {
         long pid=fixture();

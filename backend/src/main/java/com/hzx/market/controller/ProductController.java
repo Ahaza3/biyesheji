@@ -93,6 +93,18 @@ public class ProductController {
         return ok(service.save(user(session),null,draft));
     }
 
+    @PatchMapping("/products/{id}")
+    public Api<?> patch(HttpSession session,@PathVariable long id,
+                        @RequestBody com.fasterxml.jackson.databind.node.ObjectNode fields) {
+        return ok(service.patch(user(session),id,fields,false));
+    }
+
+    @PutMapping("/products/{id}/slots")
+    public Api<?> slots(HttpSession session,@PathVariable long id,
+                        @RequestBody com.fasterxml.jackson.databind.node.ObjectNode fields) {
+        return ok(service.patch(user(session),id,fields,true));
+    }
+
     @PutMapping("/products/{id}")
     public Api<?> edit(HttpSession session,@PathVariable long id,@RequestBody Draft draft) {
         return ok(service.save(user(session),id,draft));
