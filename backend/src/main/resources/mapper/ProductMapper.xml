@@ -4,6 +4,10 @@
     <sql id="visible">
         p.trade_status='FREE' AND p.audit_status='NORMAL' AND p.pause_reason='NONE'
     </sql>
+    <sql id="sellerRestricted">
+        EXISTS(SELECT 1 FROM penalty x WHERE x.user_id=p.seller_id AND x.revoked_at IS NULL
+            AND x.starts_at&lt;=NOW(3) AND (x.current_type='PERMANENT' OR x.ends_at>NOW(3)))
+    </sql>
     <sql id="scope">
         FROM product p JOIN account a ON a.id=p.seller_id
         <if test="scope=='favorites'">
@@ -41,6 +45,7 @@
             CAST(a.id AS CHAR) sellerId, a.nickname AS sellerName,
             (<include refid="visible"/>) AS visible,
             EXISTS(SELECT 1 FROM meetup_slot s WHERE s.product_id=p.id AND s.removed_at IS NULL AND s.start_at>NOW(3)) AS hasSlots,
+            (<include refid="sellerRestricted"/>) AS restricted,
             EXISTS(SELECT 1 FROM favorite f2 WHERE f2.active_product_id=p.id AND f2.user_id=#{uid}) AS favorited,
             (SELECT file_key FROM product_image i WHERE i.product_id=p.id ORDER BY sort_no LIMIT 1) AS coverKey
             <if test="id!=null">,p.description,p.edition,p.model,p.fault_text AS faultText</if>
@@ -87,8 +92,8 @@
             SELECT CAST(p.id AS CHAR) id,p.id sortId,p.category_id categoryId,p.title,p.area,
                 CAST(p.price AS CHAR) price,p.published_at publishedAt,COUNT(*) OVER() total,
                 (SELECT file_key FROM product_image i WHERE i.product_id=p.id ORDER BY sort_no LIMIT 1) coverKey,
-                IF(EXISTS(SELECT 1 FROM meetup_slot s WHERE s.product_id=p.id AND s.removed_at IS NULL AND s.start_at>NOW(3)),
-                    'AVAILABLE','NO_SLOTS') availability,
+                IF(<include refid="sellerRestricted"/>,'UNAVAILABLE',IF(EXISTS(SELECT 1 FROM meetup_slot s WHERE s.product_id=p.id AND s.removed_at IS NULL AND s.start_at>NOW(3)),
+                    'AVAILABLE','NO_SLOTS')) availability,
             <choose>
                 <when test="channel=='PERSONAL'">
                     IF(EXISTS(SELECT 1 FROM interests),'PERSONAL','ROUND_ROBIN') mode,
@@ -110,8 +115,7 @@
             <if test="channel=='PERSONAL'">
                 AND (#{uid} IS NULL OR p.seller_id!=#{uid})
                 AND EXISTS(SELECT 1 FROM meetup_slot s WHERE s.product_id=p.id AND s.removed_at IS NULL AND s.start_at>NOW(3))
-                AND NOT EXISTS(SELECT 1 FROM penalty x WHERE x.user_id=p.seller_id AND x.revoked_at IS NULL
-                    AND x.starts_at&lt;=NOW(3) AND (x.current_type='PERMANENT' OR x.ends_at>NOW(3)))
+                AND NOT <include refid="sellerRestricted"/>
             </if>
         )
         SELECT * FROM candidates ORDER BY

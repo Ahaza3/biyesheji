@@ -174,6 +174,92 @@ class TradeTest {
 
     @Autowired com.hzx.market.mapper.TradeMapper mapper;
 
+    @Autowired com.hzx.market.service.CommunityService community;
+
+    // Separate Spring transactions start together. Only expected domain rejections count as a losing request.
+    private List<Boolean> race(Runnable left,Runnable right) throws Exception {
+        var gate=new CyclicBarrier(2);
+        var pool=Executors.newFixedThreadPool(2);
+        try {
+            List<Future<Boolean>> attempts=new ArrayList<>();
+            for(var action:List.of(left,right)){
+                attempts.add(pool.submit(()->{
+                    gate.await(5,TimeUnit.SECONDS);
+                    try {action.run();return true;}
+                    catch(Failure rejected){return false;}
+                }));
+            }
+            return List.of(attempts.get(0).get(10,TimeUnit.SECONDS),attempts.get(1).get(10,TimeUnit.SECONDS));
+        } finally {pool.shutdownNow();}
+    }
+
+    private int count(String sql,long id){
+        return db.queryForObject("SELECT COUNT(*) FROM "+sql,Integer.class,id);
+    }
+
+    private void checkTerminal(long id,String status){
+        assertEquals(status,service.detail(2,id).get("status"));
+        assertEquals("COMPLETED".equals(status)?1:0,count("settlement WHERE order_id=?",id));
+        assertEquals(1,count("operation_log WHERE order_id=? AND to_state='"+status+"'",id));
+        assertEquals(2,count("notification WHERE event_key=CONCAT('ORDER:',?,':"+status+"')",id));
+    }
+
+    @Test void simultaneousHandover() throws Exception {
+        long id=book(2,booking(fixture(),0));
+        assertEquals(List.of(true,true),race(()->service.act(1,id,"confirm",null),()->service.act(2,id,"confirm",null)));
+        checkTerminal(id,"COMPLETED");
+    }
+
+    @Test void confirmationAndExpiredOrder() throws Exception {
+        long id=book(2,booking(fixture(),0));
+        db.update("UPDATE trade_order SET due_at=NOW(3) WHERE id=?",id);
+        race(()->service.expire(id),()->service.act(1,id,"confirm",null));
+        checkTerminal(id,"CANCELLED");
+        assertNull(service.detail(2,id).get("sellerConfirmedAt"));
+    }
+
+    @Test void takedownAndFinalConfirmation() throws Exception {
+        long pid=fixture(),id=book(2,booking(pid,0));
+        service.act(1,id,"confirm",null);
+        int version=booking(pid,0).version();
+        var accepted=race(()->service.act(2,id,"confirm",null),()->service.takedown(5,pid,version,"violation"));
+        assertNotEquals(accepted.get(0),accepted.get(1));
+        checkTerminal(id,accepted.get(0)?"COMPLETED":"DISPUTED");
+        assertEquals(accepted.get(0)?"SOLD":"RESERVED",db.queryForObject("SELECT trade_status FROM product WHERE id=?",String.class,pid));
+    }
+
+    private long disputeFor(long id){
+        service.act(2,id,"confirm",null);
+        service.act(1,id,"disputes",new Action("review",null,null));
+        return db.queryForObject("SELECT id FROM dispute WHERE order_id=?",Long.class,id);
+    }
+
+    @Test void evidenceAndRuling() throws Exception {
+        long id=book(2,booking(fixture(),0)),d=disputeFor(id);
+        community.claim(5,d);
+        var proof=new com.hzx.market.service.CommunityService.Proof("last statement",null);
+        var accepted=race(()->community.append(1,d,proof),()->community.decide(5,d,"COMPLETE","verified"));
+        assertTrue(accepted.get(1));
+        checkTerminal(id,"COMPLETED");
+        assertThrows(Failure.class,()->community.append(1,d,proof));
+        assertEquals(accepted.get(0)?1:0,count("dispute_evidence WHERE dispute_id=?",d));
+    }
+
+    @Test void competingHandlersAndRulings() throws Exception {
+        long id=book(2,booking(fixture(),0)),d=disputeFor(id);
+        String name="test-admin-"+UUID.randomUUID();
+        db.update("INSERT INTO account(username,password_hash,role,nickname) VALUES(?,'disabled','ADMIN','test')",name);
+        long second=db.queryForObject("SELECT id FROM account WHERE username=?",Long.class,name);
+        var claims=race(()->community.claim(5,d),()->community.claim(second,d));
+        assertNotEquals(claims.get(0),claims.get(1));
+        long handler=claims.get(0)?5:second;
+        assertThrows(Failure.class,()->community.messages(handler==5?second:5,d,0));
+        var decisions=race(()->community.decide(handler,d,"COMPLETE","yes"),()->community.decide(handler,d,"CANCEL","no"));
+        assertNotEquals(decisions.get(0),decisions.get(1));
+        checkTerminal(id,decisions.get(0)?"COMPLETED":"CANCELLED");
+        assertThrows(Failure.class,()->community.messages(handler,d,0));
+    }
+
     @Test void rollbackAndDeadlines() {
         long pid=fixture();
         Booking bad=new Booking(pid,booking(2,0).slotId(),1,"bad-"+pid);

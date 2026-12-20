@@ -64,6 +64,38 @@ class BoundaryTest {
         assertThrows(Failure.class,()->book(3));
     }
 
+    @Autowired com.hzx.market.service.CommunityService community;
+    @Autowired com.hzx.market.mapper.CommunityMapper reviews;
+    @Autowired com.hzx.market.mapper.AccountMapper accounts;
+
+    @Test void visibilityChangesExactlyAtDeadlineBeforeNotification(){
+        long id=book(1);
+        trade.act(1,id,"confirm",null);
+        trade.act(2,id,"confirm",null);
+        var review=new com.hzx.market.service.CommunityService.Review(4,List.of("tag"),"private until deadline");
+        community.review(2,id,review);
+        at("08T15:59:59");
+        var before=trade.detail(1,id);
+        assertNull(before.get("receivedBody"));
+        assertNull(before.get("receivedStars"));
+        assertNull(before.get("receivedTags"));
+        assertNotNull(trade.detail(2,id).get("reviewSubmittedAt"));
+        assertEquals(List.of("REVIEW"),before.get("allowedActions"));
+        long prior=((Number)accounts.credit(1,"SELLER").get("count")).longValue();
+        at("08T16:00");
+        var after=trade.detail(1,id);
+        assertEquals("private until deadline",after.get("receivedBody"));
+        assertEquals(List.of("REPORT_REVIEW"),after.get("allowedActions"));
+        assertEquals(prior+1,((Number)accounts.credit(1,"SELLER").get("count")).longValue());
+        assertTrue(reviews.reviews(1,"SELLER",0).stream().anyMatch(r->"private until deadline".equals(r.get("body"))));
+        assertThrows(Failure.class,()->community.review(1,id,review));
+        at("08T16:01");
+        community.publishDue(id);
+        community.publishDue(id);
+        assertEquals(2,db.queryForObject("SELECT COUNT(*) FROM notification WHERE event_key=?",Integer.class,"PUBLIC:"+id));
+        assertEquals(0,db.queryForObject("SELECT TIMESTAMPDIFF(SECOND,completed_at+INTERVAL 7 DAY,published_at) FROM trade_order o JOIN review r ON r.order_id=o.id WHERE o.id=?",Integer.class,id));
+    }
+
     @Test void twoHours() {
         long id=book(1);
         at("01T20:59:59");

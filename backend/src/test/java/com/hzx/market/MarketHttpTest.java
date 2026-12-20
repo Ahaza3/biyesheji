@@ -45,6 +45,16 @@ class MarketHttpTest {
         call(0,get("/feed").param("channel","HOT"),"").andExpect(status().isOk());
     }
 
+    @Test void inspectionIsSeparateFromStudentActivity() throws Exception {
+        call(2,get("/admin/products/2"),"").andExpect(status().isForbidden());
+        call(5,get("/admin/products/2"),"").andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.description").exists()).andExpect(jsonPath("$.data.images[0]").exists())
+            .andExpect(jsonPath("$.data.username").doesNotExist()).andExpect(jsonPath("$.data.messages").doesNotExist());
+        call(5,put("/me/favorites/2"),"").andExpect(status().isForbidden());
+        call(5,post("/products/2/views"),"").andExpect(status().isOk());
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM browse_history WHERE user_id=5",Integer.class));
+    }
+
     @Test void gateAndPrivacy() throws Exception {
         call(0,post("/orders"),"{}").andExpect(status().isUnauthorized());
         call(0,post("/products"),"{}").andExpect(status().isUnauthorized());

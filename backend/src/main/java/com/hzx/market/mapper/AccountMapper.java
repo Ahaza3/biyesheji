@@ -39,9 +39,10 @@ public interface AccountMapper {
     int update(long id,String nickname,String bio,String avatar);
 
     @Select("""
-        SELECT COUNT(*) count, ROUND(AVG(stars),2) average FROM review
-        WHERE recipient_id=#{id} AND published_at<=NOW(3) AND invalidated_at IS NULL
-        AND (#{role} IS NULL OR recipient_role=#{role})
+        SELECT COUNT(*) count, ROUND(AVG(stars),2) average FROM review r JOIN trade_order o ON o.id=r.order_id
+        WHERE r.recipient_id=#{id} AND
+        """ + CommunityMapper.PUBLIC_REVIEW + """
+         AND (#{role} IS NULL OR recipient_role=#{role})
         """)
     Map<String,Object> credit(long id, String role);
 

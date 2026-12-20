@@ -14,7 +14,17 @@
       <button class="primary" :disabled="busy">追加证据</button>
     </form>
   </details>
-  <form v-if="Number(order.canReview)" @submit.prevent="review">
+  <template v-if="order.status==='COMPLETED'">
+    <p v-if="order.reviewSubmittedAt">评价已提交 · {{time(order.reviewSubmittedAt)}}</p>
+    <p v-else-if="!Number(order.canReview)">评价期限已结束</p>
+    <small v-if="Number(order.canReview)||!order.receivedReviewId">评价截止 · {{time(order.reviewDeadline)}}</small>
+    <article class="slot" v-if="order.receivedReviewId">
+      <b>收到的评价 · {{'★'.repeat(order.receivedStars)}}</b>
+      <p>{{keys(order.receivedTags).join(' · ')}}</p>
+      <p>{{order.receivedBody}}</p>
+    </article>
+  </template>
+  <form v-if="order.allowedActions.includes('REVIEW')" @submit.prevent="review">
     <h3>评价这次交易</h3>
     <small>成交后 7 天内可评价，双方提交或到期后公开。</small>
     <div class="stars"><button v-for="n in 5" :key="n" type="button" :aria-label="n+'星'" @click="stars=n">{{n<=stars?'★':'☆'}}</button></div>
@@ -45,7 +55,7 @@ export default {
     })},
     review(){this.run(async()=>{
       await api('/orders/'+this.order.orderId+'/reviews','POST',{stars:this.stars,tags:this.tags,body:this.body})
-      this.success='评价已提交';this.$emit('updated')
+      this.$emit('updated')
     })}
   }
 }

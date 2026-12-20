@@ -45,6 +45,22 @@ public interface ProductMapper {
         """)
     List<Map<String,Object>> inspect(long offset);
 
+    @Select("""
+        SELECT CAST(p.id AS CHAR) id,p.title,p.version,p.trade_status tradeStatus,p.audit_status auditStatus,
+               a.nickname sellerName,o.status orderStatus,p.description,p.price,p.condition_code conditionCode,
+               p.area,p.edition,p.model,p.fault_text faultText,p.published_at publishedAt,c.name categoryName
+        FROM product p JOIN account a ON a.id=p.seller_id JOIN category c ON c.id=p.category_id
+        LEFT JOIN trade_order o ON o.active_product_id=p.id
+        WHERE p.id=#{id} AND p.audit_status='NORMAL'
+        """)
+    Map<String,Object> inspection(long id);
+
+    @Select("""
+        SELECT EXISTS(SELECT 1 FROM product_image i JOIN product p ON p.id=i.product_id
+            WHERE p.id=#{id} AND p.audit_status='NORMAL' AND i.file_key=#{key})
+        """)
+    boolean inspectionImage(long id,String key);
+
     @Update("UPDATE product SET audit_status='BLOCKED',version=version+1 WHERE id=#{id}")
     void block(long id);
 
@@ -53,6 +69,9 @@ public interface ProductMapper {
         VALUES(#{id},#{admin},#{version},'TAKEDOWN','BLOCKED',#{reason},NOW(3))
         """)
     void audit(long id,long admin,int version,String reason);
+
+    @Select("SELECT reason FROM product_audit WHERE product_id=#{id} AND decided_at IS NOT NULL ORDER BY id DESC LIMIT 1")
+    String latestOpinion(long id);
 
     @Select("SELECT * FROM product WHERE id=#{id} FOR UPDATE")
     Map<String,Object> lock(long id);

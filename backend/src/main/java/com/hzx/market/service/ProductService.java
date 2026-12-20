@@ -52,10 +52,32 @@ public class ProductService {
                 row.put("favorited","favorites".equals(q.scope()));
                 continue;
             }
-            row.put("availability",!visible?"HIDDEN":flag(row.get("hasSlots"))?"AVAILABLE":"NO_SLOTS");
+            boolean restricted=flag(row.remove("restricted"));
+            row.put("availability",!visible?"HIDDEN":restricted?"UNAVAILABLE":flag(row.get("hasSlots"))?"AVAILABLE":"NO_SLOTS");
             row.put("favorited",flag(row.get("favorited")));
             row.remove("hasSlots");
             if(q.id()!=null) {
+                var actions=new ArrayList<String>();
+                boolean owner=String.valueOf(q.uid()).equals(row.get("sellerId"));
+                if(owner && !"NORMAL".equals(row.get("auditStatus")))row.put("auditReason",products.latestOpinion(q.id()));
+                if(owner && "FREE".equals(row.get("tradeStatus"))){
+                    if(!"PENDING".equals(row.get("auditStatus")))actions.add("EDIT");
+                    if("BLOCKED".equals(row.get("auditStatus")))actions.add("RESUBMIT");
+                    if("NORMAL".equals(row.get("auditStatus"))){
+                        if("NONE".equals(row.get("pauseReason")))actions.add("PAUSE");
+                        else if(!restricted)actions.add("RELIST");
+                    }
+                }
+                if(visible && q.uid()!=null){
+                    var viewer=users.profile(q.uid());
+                    if("USER".equals(viewer.get("role"))){
+                        actions.add("FAVORITE");
+                        if(!owner && "AVAILABLE".equals(row.get("availability")) &&
+                            Boolean.TRUE.equals(viewer.get("verified")) && !Boolean.TRUE.equals(viewer.get("tradeRestricted")))
+                            actions.add("BOOK");
+                    }
+                }
+                row.put("allowedActions",actions);
                 row.put("seller",users.publicProfile(Long.parseLong(row.get("sellerId").toString())));
                 row.put("imageKeys",products.images(q.id()));
                 row.put("slots",products.slots(q.id()));
@@ -70,6 +92,11 @@ public class ProductService {
 
     @Transactional
     public Object behavior(Long uid,long id,String action) {
+        if(uid!=null && !"USER".equals(users.profile(uid).get("role"))){
+            if(!"view".equals(action))throw error(403,"FORBIDDEN","管理员不能操作个人收藏");
+            // Inspection traffic is not student preference data.
+            uid=null;
+        }
         var p=products.lock(id);
         if("remove".equals(action)) {
             products.remove(uid,id);
@@ -99,6 +126,7 @@ public class ProductService {
 
     @Transactional
     public Map<String,Object> pause(long uid,long id,Integer version,boolean pause) {
+        accounts.lock(uid);
         var p=editable(uid,id,version);
         if(!"NORMAL".equals(p.get("audit_status")))throw error(409,"AUDIT_REQUIRED","商品需先通过复核");
         if(!pause && Boolean.TRUE.equals(users.profile(uid).get("tradeRestricted")))throw error(403,"TRADE_RESTRICTED","当前账号限制交易");

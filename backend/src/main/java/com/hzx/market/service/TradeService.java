@@ -88,7 +88,28 @@ public class TradeService {
         row=new HashMap<>(row);
         try {row.put("snapshot",json.readTree(row.get("snapshot").toString()));}
         catch(JsonProcessingException e){throw new IllegalStateException(e);}
+        var actions=new ArrayList<String>();
+        if(!flag(row.get("deadlineReached"))){
+            switch((String)row.get("status")){
+                case "WAITING" -> actions.addAll(List.of("MESSAGE","CONFIRM","CANCEL"));
+                case "ONE_CONFIRMED" -> {
+                    actions.addAll(List.of("MESSAGE","DISPUTE"));
+                    String field="BUYER".equals(row.get("myRole"))?"buyerConfirmedAt":"sellerConfirmedAt";
+                    if(row.get(field)==null)actions.add("CONFIRM");
+                }
+                case "DISPUTED" -> actions.add("EVIDENCE");
+                case "COMPLETED" -> {
+                    if(flag(row.get("canReview")))actions.add("REVIEW");
+                    if(row.get("receivedReviewId")!=null)actions.add("REPORT_REVIEW");
+                }
+            }
+        }
+        row.put("allowedActions",actions);
         return row;
+    }
+
+    private static boolean flag(Object value){
+        return Boolean.TRUE.equals(value)||value instanceof Number n && n.intValue()!=0;
     }
 
     public Map<String,Object> detail(long uid,long id) {
@@ -162,6 +183,14 @@ public class TradeService {
         requireAdmin(uid);
         if(page<1) throw error(400,"VALIDATION_FAILED","页码无效");
         return products.inspect((page-1L)*20);
+    }
+
+    public Object inspection(long uid,long id){
+        requireAdmin(uid);
+        var item=products.inspection(id);
+        if(item==null)throw unavailable();
+        item.put("images",products.images(id));
+        return item;
     }
 
     // The product lock also serializes this action with bookings, confirmations and expiry.

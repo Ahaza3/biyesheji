@@ -101,6 +101,19 @@ class CommunityTest {
         assertThrows(Failure.class,()->community.review(2,oid,review));
     }
 
+    @Test void sellerRestrictionAffectsBookingButNotPublicInformation(){
+        var query=new ProductService.Query("market",2L,2L,null,null,null,null,null,null,null,1,0);
+        var before=(Map<?,?>)market.read(query);
+        assertTrue(((List<?>)before.get("allowedActions")).contains("BOOK"));
+        governance.impose(5,new Penalty(1,null,"TEMP",3,"hold"));
+        var after=(Map<?,?>)market.read(query);
+        assertEquals("UNAVAILABLE",after.get("availability"));
+        assertEquals(List.of("FAVORITE"),after.get("allowedActions"));
+        assertEquals(before.get("title"),after.get("title"));
+        assertTrue(products.feed(2L,"PERSONAL",null,10,0).isEmpty());
+        assertThrows(Failure.class,this::book);
+    }
+
     @Test void restrictionsAndAppeals(){
         long p=id(governance.impose(5,new Penalty(1,null,"TEMP",7,"a")),"id");
         long q=id(governance.impose(5,new Penalty(1,null,"PERMANENT",null,"b")),"id");

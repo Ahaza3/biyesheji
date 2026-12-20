@@ -93,11 +93,13 @@ public class AccountController {
 
     @GetMapping(value="/files/{key}",produces="image/png")
     public FileSystemResource image(@PathVariable String key,HttpSession session,
-                                    @RequestParam(required=false) Long orderId) {
+                                    @RequestParam(required=false) Long orderId,
+                                    @RequestParam(required=false) Long inspectionId) {
         Long uid=(Long)session.getAttribute("uid");
         boolean allowed=orderId!=null ? uid!=null && trades.snapshotAccess(orderId,uid,key)
                 : (uid!=null && key.startsWith(uid+"-")) || mapper.publicAvatar(key) || products.visibleImage(key);
-        if(!allowed && uid!=null && "ADMIN".equals(accounts.profile(uid).get("role"))) allowed=community.canRead(uid,key);
+        if(!allowed && uid!=null && "ADMIN".equals(accounts.profile(uid).get("role")))
+            allowed=inspectionId==null?community.canRead(uid,key):products.inspectionImage(inspectionId,key);
         if(!allowed)
             throw error(404,"UNAVAILABLE","图片不可用");
         return new FileSystemResource(images.find(key));

@@ -42,12 +42,13 @@
       <p v-if="order.status==='COMPLETED'">已模拟结算 ¥{{order.agreedPrice}}，未发生线上扣款。</p>
       <p v-if="order.status==='DISPUTED'">争议已登记，等待处理。商品保持锁定，暂停结算。</p>
       <p v-if="order.dueAt">{{waiting?'未确认将自动取消':'未回应将转入争议'}} · {{time(order.dueAt)}}</p>
+      <p v-if="order.dueAt" class="slot">{{remaining}}</p>
       <p v-if="confirmed">你已确认交接 · {{time(confirmed)}}</p>
       <div v-if="active && !mode">
-        <button class="primary" v-if="!confirmed" @click="mode='confirm'">确认交接</button>
+        <button class="primary" v-if="order.allowedActions.includes('CONFIRM')" @click="mode='confirm'">确认交接</button>
         <button class="link" @click="mode=waiting?'cancel':'disputes'">{{waiting?'取消预约':'申请争议'}}</button>
       </div>
-      <form v-if="mode" @submit.prevent="act">
+      <form v-if="mode && active" @submit.prevent="act">
         <p v-if="mode==='confirm'">请核实已完成线下面交。确认后不可撤回。</p>
         <template v-else>
           <label>{{mode==='cancel'?'取消原因':'争议原因'}}<textarea required v-model.trim="reason" maxlength="2000"></textarea></label>
@@ -72,27 +73,48 @@
   </section>
 </template>
 <script>
-import {api,upload} from '../api/client'
+import {api,upload,serverNow,beijingTime} from '../api/client'
 import OrderCommunity from './OrderCommunity.vue'
 import Photo from './Photo.vue'
 export default {
   components:{Photo,OrderCommunity},
   props:['initialId'],
-  data:()=>({role:'',status:'',order:null,items:[],total:0,page:1,messages:[],busy:false,error:'',mode:'',sellerAction:'',body:'',reason:'',
+  data:()=>({now:serverNow(),role:'',status:'',order:null,items:[],total:0,page:1,messages:[],busy:false,error:'',mode:'',sellerAction:'',body:'',reason:'',
     state:{WAITING:'待交接',ONE_CONFIRMED:'单方已确认',COMPLETED:'已完成',CANCELLED:'已取消',DISPUTED:'争议处理中'}}),
   computed:{
     waiting(){return this.order.status==='WAITING'},
-    active(){return this.waiting||this.order.status==='ONE_CONFIRMED'},
+    seconds(){return this.order?.dueAt?Math.ceil((beijingTime(this.order.dueAt)-this.now)/1000):0},
+    remaining(){
+      const s=this.seconds
+      if(s<=0)return '已到截止时间，正在核对订单状态…'
+      const pad=n=>String(n).padStart(2,'0')
+      return '还剩 '+[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(pad).join(':')
+    },
+    active(){return this.order.allowedActions.includes('MESSAGE')&&this.seconds>0},
     confirmed(){return this.order.myRole==='BUYER'?this.order.buyerConfirmedAt:this.order.sellerConfirmedAt}
   },
-  created(){this.initialId?this.select(this.initialId):this.list(1)},
-  beforeDestroy(){clearInterval(this.timer)},
+  created(){
+    this.clock=setInterval(()=>{
+      const previous=this.seconds
+      this.now=serverNow()
+      if(previous>0 && this.seconds<=0 && !this.busy && !document.hidden)this.run(()=>this.refresh(this.order.orderId))
+    },1000)
+    this.initialId?this.select(this.initialId):this.list(1)},
+  beforeDestroy(){clearInterval(this.timer);clearInterval(this.clock)},
   methods:{
     time(t){return t.slice(0,16).replace('T',' ')},
     async run(action){
       if(this.busy)return
       this.busy=true;this.error=''
-      try{await action()}catch(e){this.error=e.message}finally{this.busy=false}
+      try{await action()}catch(e){
+        this.error=e.message
+        if(['FORBIDDEN','UNAVAILABLE','LOGIN_REQUIRED'].includes(e.code)){
+          clearInterval(this.timer);this.order=null;this.items=[];this.messages=[];this.mode='';this.body='';this.reason=''
+        }else if(e.code==='ORDER_CHANGED'&&this.order){
+          this.mode=''
+          await this.refresh(this.order.orderId).catch(()=>{})
+        }
+      }finally{this.busy=false}
     },
     list(page){
       if(this.busy)return
@@ -117,6 +139,7 @@ export default {
     async refresh(id){
       const latest=await api('/orders/'+id)
       if(this.order.status!==latest.status){this.mode='';this.$emit('updated')}
+      this.now=serverNow()
       this.order=latest
       let more
       do{

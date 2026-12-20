@@ -13,9 +13,9 @@ public interface GovernanceMapper {
     boolean revised(long id,int version);
 
     @Select("""
-        SELECT author_id authorId,recipient_id recipientId,order_id orderId FROM review
-        WHERE id=#{id} AND published_at<=NOW(3) AND invalidated_at IS NULL
-        """)
+        SELECT r.author_id authorId,r.recipient_id recipientId,r.order_id orderId
+        FROM review r JOIN trade_order o ON o.id=r.order_id WHERE r.id=#{id} AND
+        """ + CommunityMapper.PUBLIC_REVIEW)
     Map<String,Object> review(long id);
 
     @Insert("""

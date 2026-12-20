@@ -6,6 +6,9 @@ import org.apache.ibatis.annotations.*;
 
 @Mapper
 public interface CommunityMapper {
+    // Until the scheduled notification runs, derive visibility from the same deadline as submission.
+    String PUBLIC_REVIEW = "r.invalidated_at IS NULL AND COALESCE(r.published_at,o.completed_at+INTERVAL 7 DAY)<=NOW(3)";
+
     @Select("SELECT order_id FROM dispute WHERE id=#{id}")
     Long orderId(long id);
 
@@ -95,7 +98,9 @@ public interface CommunityMapper {
     List<Map<String,Object>> submitted(long id);
 
     @Update("""
-        UPDATE review SET published_at=NOW(3) WHERE order_id=#{id} AND published_at IS NULL
+        UPDATE review r JOIN trade_order o ON o.id=r.order_id
+        SET r.published_at=LEAST(NOW(3),o.completed_at+INTERVAL 7 DAY)
+        WHERE r.order_id=#{id} AND r.published_at IS NULL
         """)
     int publish(long id);
 
@@ -110,10 +115,12 @@ public interface CommunityMapper {
 
     @Select("""
         SELECT r.id,r.stars,r.tags,IF(text_hidden,NULL,body) body,r.recipient_role recipientRole,
-        r.published_at publishedAt,a.nickname,CONCAT('/api/files/',a.avatar_key) avatarUrl
-        FROM review r JOIN account a ON a.id=r.author_id WHERE r.recipient_id=#{id}
-        AND r.published_at<=NOW(3) AND r.invalidated_at IS NULL AND (#{role} IS NULL OR recipient_role=#{role})
-        ORDER BY r.published_at DESC,r.id DESC LIMIT 20 OFFSET #{offset}
+        COALESCE(r.published_at,o.completed_at+INTERVAL 7 DAY) publishedAt,a.nickname,CONCAT('/api/files/',a.avatar_key) avatarUrl
+        FROM review r JOIN trade_order o ON o.id=r.order_id JOIN account a ON a.id=r.author_id WHERE r.recipient_id=#{id}
+        AND
+        """ + PUBLIC_REVIEW + """
+         AND (#{role} IS NULL OR recipient_role=#{role})
+        ORDER BY publishedAt DESC,r.id DESC LIMIT 20 OFFSET #{offset}
         """)
     List<Map<String,Object>> reviews(long id,String role,long offset);
 

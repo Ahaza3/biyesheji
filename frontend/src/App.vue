@@ -125,6 +125,8 @@
         <p v-if="selected.faultText">故障说明 · {{selected.faultText}}</p>
         <h3>面交安排</h3>
         <p v-if="selected.availability!=='AVAILABLE'">{{status(selected)}}</p>
+        <p v-if="selected.auditReason">审核意见 · {{selected.auditReason}}</p>
+        <button class="link" v-if="me.tradeRestricted" @click="target={targetType:'PENALTY'};open('cases')">交易受限，查看处罚与申诉</button>
         <label class="slot" v-for="s in selected.slots" :key="s.id">
           <input v-if="canBook" type="radio" name="slot" v-model="slot" :value="s.id" @change="requestNo=''">
           {{s.place}}<br>{{time(s.startAt)}} 至 {{time(s.endAt)}}
@@ -136,7 +138,7 @@
         </div>
         <div v-else-if="scope==='products' && selected.tradeStatus==='FREE' && selected.auditStatus==='NORMAL'">
           <button class="primary" @click="open('edit')">编辑商品</button>
-          <button class="link" @click="pause" :disabled="busy">{{selected.pauseReason==='NONE'?'暂停预约':'重新上架'}}</button>
+          <button v-if="selected.allowedActions.includes('PAUSE')||selected.allowedActions.includes('RELIST')" class="link" @click="pause" :disabled="busy">{{selected.pauseReason==='NONE'?'暂停预约':'重新上架'}}</button>
         </div>
         <div class="detail-actions" v-else-if="scope!=='products' && me.role!=='ADMIN'">
           <button v-if="canBook" class="primary" :disabled="busy" @click="book">{{!me.loggedIn?'登录后预约':!me.verified?'认证后预约':'立即预约'}}</button>
@@ -173,7 +175,7 @@ const uniqueId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.to
 export default {
   components:{AdminPanel,Inbox,MyCases,Reviews,ReportForm,Photo,AccountPanel,ProductForm,Orders,Inspection},
   computed:{
-    canBook(){return this.selected && this.selected.sellerId!==this.me.id && this.selected.availability==='AVAILABLE' && this.me.role!=='ADMIN'}
+    canBook(){return this.selected && this.selected.sellerId!==this.me.id && this.selected.availability==='AVAILABLE' && this.me.role!=='ADMIN' && !this.me.tradeRestricted && (!this.me.verified || this.selected.allowedActions.includes('BOOK'))}
   },
   data:()=>({
     unread:0,target:null,channel:'PERSONAL',channels:{PERSONAL:'为你推荐',LATEST:'最新发布',HOT:'热门好物'},
@@ -197,8 +199,9 @@ export default {
       if(!id||document.hidden)return
       try{
         const data=await api('/notifications/unread-count')
-        if(this.me.role==='USER' && this.me.id===id){
+        if(this.me.id===id){
           const profile=await api('/me')
+          if(this.me.id!==id)return
           if(profile.id!==id){this.sessionLost();return}
           if(this.me.id===id)this.me.tradeRestricted=profile.tradeRestricted
         }
@@ -224,6 +227,7 @@ export default {
     money(value){return String(value).replace(/\.00$/,'')},
     time(value){return value.slice(0,16).replace('T',' ')},
     status(item){
+      if(item.availability==='UNAVAILABLE')return '暂不可预约'
       if(item.auditStatus==='PENDING')return '等待复核'
       if(item.auditStatus==='BLOCKED')return '违规下架'
       if(item.tradeStatus==='SOLD')return '已售'
@@ -245,6 +249,7 @@ export default {
       this.recovering=true
       this.close()
       this.me={};this.items=[];this.seller=null;this.scope='market'
+      this.panel='';this.selected=null;this.target=null;this.orderId=null;this.slot=null;this.requestNo='';this.sequence++
       this.tell('会话已变化，请重新确认登录状态')
       try{await this.init()}finally{this.recovering=false}
     },
@@ -368,7 +373,7 @@ export default {
         this.load()
       }catch(e){
         if(['PRODUCT_CHANGED','SLOT_CLOSED'].includes(e.code)){
-          this.close();this.tell(e.message);this.load()
+          this.slot=null;this.requestNo='';this.close();this.tell(e.message);this.load()
         }else this.actionError=e.message
       }finally{this.busy=false}
     },
@@ -385,7 +390,7 @@ export default {
     },
     publish(){
       if(!this.me.loggedIn||!this.me.verified){this.open('account');return}
-      if(this.me.tradeRestricted){this.tell('当前账号限制交易');return}
+      if(this.me.tradeRestricted){this.target={targetType:'PENALTY'};this.open('cases');return}
       this.selected=null
       this.open('edit')
     },

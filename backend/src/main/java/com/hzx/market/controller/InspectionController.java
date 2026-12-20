@@ -20,6 +20,11 @@ public class InspectionController {
         return Api.ok(service.inspect(user(session),page));
     }
 
+    @GetMapping("/{id}")
+    public Api<?> detail(HttpSession session,@PathVariable long id) {
+        return Api.ok(service.inspection(user(session),id));
+    }
+
     @PostMapping("/{id}/takedown")
     public Api<?> takedown(HttpSession session,@PathVariable long id,@RequestBody Takedown body) {
         return Api.ok(service.takedown(user(session),id,body.version(),body.reason()));

@@ -65,6 +65,10 @@ npm.cmd run dev
 
 本轮环境、结果及证据见 [P0 验证记录](docs/p0-verification.md)。
 
+## 核心交易回归
+
+[P2-01 本地回归记录](docs/core-regression.md) 包含订单倒计时、评价截止与公开、管理员巡查、账号隔离及并发冲突验证。单方评价满 7 天即可公开读取，通知仍按定时任务发送。
+
 ## 构建与隔离测试
 
 - frontend 下执行 `npm.cmd run build`。backend 下执行 `mvn package`。未显式指定隔离测试库时，只执行基础加载测试。

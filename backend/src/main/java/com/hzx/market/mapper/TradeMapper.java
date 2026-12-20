@@ -67,12 +67,19 @@ public interface TradeMapper {
           o.due_at dueAt,o.cancel_source cancelSource, d.trigger_type triggerType,
           IF(d.applicant_id=#{uid},d.reason,NULL) myDisputeReason,
           d.decision_reason decisionReason,
-          (o.completed_at>NOW(3)-INTERVAL 7 DAY AND NOT EXISTS(SELECT 1 FROM review r WHERE r.order_id=o.id AND r.author_id=#{uid})) canReview,
-          (SELECT r.id FROM review r WHERE r.order_id=o.id AND r.recipient_id=#{uid} AND r.published_at<=NOW(3) AND r.invalidated_at IS NULL) receivedReviewId,
+          o.completed_at+INTERVAL 7 DAY reviewDeadline, own.created_at reviewSubmittedAt,
+          (o.completed_at>NOW(3)-INTERVAL 7 DAY AND own.id IS NULL) canReview,
+          (o.due_at<=NOW(3)) deadlineReached,
+          CAST(r.id AS CHAR) receivedReviewId,r.stars receivedStars,r.tags receivedTags,
+          IF(r.text_hidden,NULL,r.body) receivedBody,
           o.cancel_reason cancelReason,o.completed_at completedAt,
           o.cancelled_at cancelledAt,o.completion_type completionType, CAST(d.id AS CHAR) disputeId
         FROM trade_order o JOIN account a ON a.id=IF(o.buyer_id=#{uid},o.seller_id,o.buyer_id)
         LEFT JOIN dispute d ON d.order_id=o.id
+        LEFT JOIN review own ON own.order_id=o.id AND own.author_id=#{uid}
+        LEFT JOIN review r ON r.order_id=o.id AND r.recipient_id=#{uid} AND
+        """ + CommunityMapper.PUBLIC_REVIEW + """
+
         WHERE (o.buyer_id=#{uid} OR o.seller_id=#{uid})
         AND (#{role} IS NULL OR (#{role}='BUYER' AND o.buyer_id=#{uid}) OR (#{role}='SELLER' AND o.seller_id=#{uid}))
         AND (#{status} IS NULL OR o.status=#{status}) AND (#{id} IS NULL OR o.id=#{id})
