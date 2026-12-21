@@ -73,6 +73,21 @@ public interface ProductMapper {
     @Select("SELECT reason FROM product_audit WHERE product_id=#{id} AND decided_at IS NOT NULL ORDER BY id DESC LIMIT 1")
     String latestOpinion(long id);
 
+    // A booking release changes the product version too. Track seller edits per review round.
+    @Insert("""
+        INSERT INTO operation_log(actor_id,actor_type,target_type,target_id,action)
+        SELECT #{uid},'USER','PRODUCT_AUDIT',id,'REVISE' FROM product_audit
+        WHERE product_id=#{id} ORDER BY id DESC LIMIT 1
+        """)
+    int recordRevision(long uid,long id);
+
+    @Select("""
+        SELECT EXISTS(SELECT 1 FROM operation_log
+          WHERE actor_id=#{uid} AND target_type='PRODUCT_AUDIT' AND action='REVISE'
+            AND target_id=(SELECT MAX(id) FROM product_audit WHERE product_id=#{id}))
+        """)
+    boolean revised(long uid,long id);
+
     @Select("SELECT * FROM product WHERE id=#{id} FOR UPDATE")
     Map<String,Object> lock(long id);
 

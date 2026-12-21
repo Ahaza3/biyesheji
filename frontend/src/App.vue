@@ -131,9 +131,9 @@
   </div>
   <dialog ref="panel" :class="{productDetail:panel==='detail',editor:panel==='edit'}" aria-label="拾集" @click.self="dismiss" @cancel.prevent="dismiss" @close="onClose">
     <admin-panel ref="admin" v-if="panel==='admin'" :me="me" @updated="load()"/>
-    <button v-if="mailView && ['orders','cases','account','detail'].includes(panel)" class="link back-mail" @click="open('inbox')"><i class="el-icon-arrow-left"></i> 返回消息中心</button>
+    <button v-if="mailView && ['orders','cases','account','detail'].includes(panel)" class="link back-mail" @click="canLeave()&&open('inbox')"><i class="el-icon-arrow-left"></i> 返回消息中心</button>
     <inbox v-if="panel==='inbox'" :initial="mailView" @count="unread=$event" @jump="jump"/>
-    <my-cases v-if="panel==='cases'" :target="target"/>
+    <my-cases ref="cases" v-if="panel==='cases'" :target="target" @sync="poll"/>
     <reviews v-if="panel==='reviews'" :profile="seller"/>
     <inspection v-if="panel==='inspection'" @updated="load()"/>
     <section v-if="panel==='hidden'">
@@ -158,7 +158,7 @@
         <div class="detail-price"><strong>¥{{money(selected.price)}}</strong><span>{{selected.conditionCode}}</span><small>{{selected.viewCount}} 次浏览</small></div>
         <button class="share" v-if="scope!=='products'" @click="share">复制商品链接</button>
         <small v-if="shared" role="status">{{shared}}</small>
-        <button class="identity seller-link" @click="storefront(selected.seller)">
+        <button class="identity seller-link" @click="canLeave()&&storefront(selected.seller)">
           <img v-if="selected.seller.avatarUrl" :src="selected.seller.avatarUrl" alt="" class="face">
           <span v-else class="face">{{selected.sellerName.slice(0,1)}}</span>
           <b>{{selected.sellerName}}</b><small v-if="selected.seller.verified">校园已认证</small><span>›</span>
@@ -168,18 +168,23 @@
         <p v-if="selected.edition">版次 · {{selected.edition}}</p>
         <p v-if="selected.model">型号 · {{selected.model}}</p>
         <p v-if="selected.faultText">故障说明 · {{selected.faultText}}</p>
+        <div v-if="scope==='products'&&selected.auditStatus!=='NORMAL'" class="review-note">
+          <b>{{selected.auditStatus==='PENDING'?'已提交复核，等待管理员处理':canResubmit?'修改已保存，可提交复核':'商品已下架'}}</b>
+          <p v-if="selected.auditReason" class="desc">审核意见 · {{selected.auditReason}}</p>
+          <span v-if="selected.tradeStatus!=='FREE'">当前交易状态下无法修改或送审。</span>
+          <span v-else-if="selected.auditStatus==='BLOCKED'&&!canResubmit">请按审核意见修改商品并保存，再提交复核。</span>
+        </div>
+        <button class="link" v-if="me.tradeRestricted" @click="viewPenalties">交易受限，查看处罚与申诉</button>
         <h3>面交安排</h3>
-        <p v-if="selected.availability!=='AVAILABLE'">{{status(selected)}}</p>
-        <p v-if="selected.auditReason">审核意见 · {{selected.auditReason}}</p>
-        <button class="link" v-if="me.tradeRestricted" @click="target={targetType:'PENALTY'};open('cases')">交易受限，查看处罚与申诉</button>
+        <p v-if="selected.availability!=='AVAILABLE'&&selected.auditStatus==='NORMAL'">{{status(selected)}}</p>
+        <p v-else-if="!selected.slots.length">暂无可约时间</p>
         <label class="slot" v-for="s in selected.slots" :key="s.id">
           <input v-if="canBook" type="radio" name="slot" v-model="slot" :value="s.id" @change="requestNo='';actionError=''">
           <span>{{s.place}}<br>{{time(s.startAt)}} 至 {{s.startAt.slice(0,10)===s.endAt.slice(0,10)?s.endAt.slice(11,16):time(s.endAt)}}</span>
         </label>
-        <div v-if="scope==='products' && selected.tradeStatus==='FREE' && selected.auditStatus==='BLOCKED'">
-          <p>请按审核意见修改商品并保存，再提交复核。</p>
-          <button class="primary" @click="open('edit')">修改商品</button>
-          <button class="link" @click="resubmit" :disabled="busy">提交复核</button>
+        <div class="panel-actions" v-if="scope==='products' && selected.tradeStatus==='FREE' && selected.auditStatus==='BLOCKED'">
+          <button v-if="canResubmit" class="primary" @click="resubmit" :disabled="busy">提交复核</button>
+          <button :class="canResubmit?'link':'primary'" :disabled="busy" @click="open('edit')">修改商品</button>
         </div>
         <div v-else-if="scope==='products' && selected.tradeStatus==='FREE' && selected.auditStatus==='NORMAL'">
           <button class="primary" @click="open('edit')">编辑商品</button>
@@ -189,7 +194,7 @@
           <button v-if="canBook" class="primary" :disabled="busy" @click="book">{{!me.loggedIn?'登录后预约':!me.verified?'认证后预约':'立即预约'}}</button>
           <button class="link" :disabled="busy" @click="favorite(selected)">{{selected.favorited?'取消收藏':'收藏商品'}}</button>
         </div>
-        <report-form v-if="me.role==='USER'&&selected.sellerId!==me.id" :product-id="selected.id"/>
+        <report-form ref="detail" v-if="me.role==='USER'&&selected.sellerId!==me.id" :product-id="selected.id" @open="target={targetType:'REPORT',targetId:$event};open('cases')"/>
         <p v-if="actionError" role="alert">{{actionError}}</p>
       </section>
     </div>
@@ -221,6 +226,7 @@ const uniqueId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.to
 export default {
   components:{AdminPanel,Inbox,MyCases,Reviews,ReportForm,Photo,AccountPanel,ProductForm,Orders,Inspection},
   computed:{
+    canResubmit(){return this.selected?.allowedActions?.includes('RESUBMIT')},
     summary(){
       const q=this.query
       return [q.keyword&&'“'+q.keyword+'”',this.categories.find(c=>c.id===q.categoryId)?.name,q.conditionCode,
@@ -323,11 +329,11 @@ export default {
         dialog.querySelector(preferred)?.focus({preventScroll:true})
       })
     },
-    dismiss(){
+    canLeave(){
       const panel=this.$refs[this.panel==='edit'?'editor':this.panel]
-      if(panel?.canLeave&&!panel.canLeave())return
-      this.close()
+      return !panel?.canLeave||panel.canLeave()
     },
+    dismiss(){if(this.canLeave())this.close()},
     close(){this.$refs.panel.close()},
     onClose(){if(!this.$refs.panel.open){this.panel='';this.selected=null;this.mailView=null;this.intent=''}},
     async share(){
@@ -514,13 +520,30 @@ export default {
       }catch(e){if(this.panel)this.actionError=e.message;else this.tell(e.message)}
       finally{this.busy=false}
     },
+    viewPenalties(){
+      if(!this.canLeave())return
+      this.target={targetType:'PENALTY'}
+      this.open('cases')
+    },
     publish(){
       if(!this.me.loggedIn||!this.me.verified){this.intent='publish';this.open('account');return}
-      if(this.me.tradeRestricted){this.target={targetType:'PENALTY'};this.open('cases');return}
+      if(this.me.tradeRestricted)return this.viewPenalties()
       this.selected=null
       this.open('edit')
     },
-    saved(){this.close();this.go('products');this.tell('商品已保存')},
+    async saved(){
+      if(this.panel==='edit'&&this.selected?.auditStatus==='BLOCKED'){
+        const item=this.selected
+        this.load(1)
+        await this.show(item)
+        if(this.panel==='edit'){
+          this.close()
+          this.tell('修改已保存，请从我的发布重新打开商品并提交复核')
+        }
+        return
+      }
+      this.close();this.go('products');this.tell('商品已保存')
+    },
     async pause(){
       this.busy=true
       const p=this.selected

@@ -26,6 +26,7 @@ class CommunityTest {
     @Autowired GovernanceMapper admin;
     @Autowired CommunityMapper social;
     @Autowired JdbcTemplate db;
+    @Autowired org.apache.ibatis.session.SqlSession sqlSession;
 
     long number(String sql){return db.queryForObject(sql,Long.class);}
     long id(Object row,String key){return Long.parseLong(((Map<?,?>)row).get(key).toString());}
@@ -139,15 +140,79 @@ class CommunityTest {
         assertThrows(Failure.class,()->governance.appeal(1,q,new Appeal("c",null)));
     }
 
+    private ProductService.Query mine(){
+        return new ProductService.Query("mine",1L,2L,null,null,null,null,null,null,null,1,0);
+    }
+
+    private void revise(int version,String description){
+        var patch=com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        market.patch(1,2,patch.put("version",version).put("description",description),false);
+    }
+
+    @Test void autoCancellationIsNotSellerRevision(){
+        long oid=book();
+        trade.takedown(5,2,2,"修正描述");
+        assertEquals("CANCELLED",trade.detail(2,oid).get("status"));
+        int version=(int)products.lock(2).get("version");
+        assertThrows(Failure.class,()->governance.submit(1,2,version));
+        assertEquals(List.of("EDIT"),((Map<?,?>)market.read(mine())).get("allowedActions"));
+        revise(version,"补充书页破损说明");
+        assertEquals(List.of("EDIT","RESUBMIT"),((Map<?,?>)market.read(mine())).get("allowedActions"));
+        governance.submit(1,2,version+1);
+        assertThrows(Failure.class,()->governance.submit(1,2,version+1));
+        assertEquals(1,admin.audits(null,2L,"PENDING",0).size());
+    }
+
+    @Test void unchangedSaveIsNotSellerRevision(){
+        trade.takedown(5,2,1,"fix");
+        var current=products.lock(2);
+        assertThrows(Failure.class,()->revise(2,(String)current.get("description")));
+        assertEquals(2,products.lock(2).get("version"));
+        assertThrows(Failure.class,()->governance.submit(1,2,2));
+    }
+
     @Test void auditVersion(){
         trade.takedown(5,2,1,"fix");
         assertThrows(Failure.class,()->governance.submit(1,2,2));
-        db.update("UPDATE product SET title='corrected',version=3 WHERE id=2");
+        revise(2,"corrected");
         governance.submit(1,2,3);
         long a=id(admin.audits(null,2L,"PENDING",0).get(0),"id");
         assertThrows(Failure.class,()->governance.audit(5,a,new Decision("APPROVE","ok",3,null,null,null,null)));
         governance.audit(5,a,new Decision("APPROVE","ok",4,null,null,null,null));
         assertEquals("NORMAL",products.lock(2).get("audit_status"));
+    }
+
+    @Test void rejectionStartsNewRevisionRound(){
+        trade.takedown(5,2,1,"补充说明");
+        revise(2,"第一次修改");
+        governance.submit(1,2,3);
+        long a=id(admin.audits(null,2L,"PENDING",0).get(0),"id");
+        governance.audit(5,a,new Decision("REJECT","补充图片",4,null,null,null,null));
+        assertThrows(Failure.class,()->governance.submit(1,2,5));
+        assertEquals(List.of("EDIT"),((Map<?,?>)market.read(mine())).get("allowedActions"));
+        revise(5,"第二次修改");
+        governance.submit(1,2,6);
+        assertEquals(1,admin.audits(null,2L,"PENDING",0).size());
+    }
+
+    @Test void penaltyHistoryAndExpiry(){
+        long pid=id(governance.impose(5,new Penalty(2,null,"TEMP",7,"违规")),"id");
+        assertEquals("ACTIVE",admin.penalties(2,pid,0).get(0).get("penaltyState"));
+        assertTrue(admin.penalties(3,pid,0).isEmpty());
+        assertThrows(Failure.class,()->governance.appeal(3,pid,new Appeal("other",null)));
+        long appeal=id(governance.appeal(2,pid,new Appeal("说明",null)),"appealId");
+        governance.decideAppeal(5,appeal,new Decision(null,null,null,"REDUCE","减为三天","TEMP",3));
+        var row=admin.penalties(2,pid,0).get(0);
+        assertNotNull(row.get("appealedAt"));
+        assertNotNull(row.get("decidedAt"));
+        assertEquals(3,number("SELECT TIMESTAMPDIFF(DAY,starts_at,ends_at) FROM penalty WHERE id="+pid));
+        db.update("UPDATE penalty SET starts_at=NOW(3)-INTERVAL 3 DAY,ends_at=NOW(3) WHERE id=?",pid);
+        // Direct JDBC fixture changes bypass MyBatis' transaction-local cache.
+        sqlSession.clearCache();
+        assertEquals("EXPIRED",admin.penalties(2,pid,0).get(0).get("penaltyState"));
+        assertEquals(false,accounts.profile(2).get("tradeRestricted"));
+        assertEquals(2,number("SELECT COUNT(*) FROM notification WHERE target_type='PENALTY' AND target_id="+pid+" AND recipient_id=2"));
+        assertEquals(0,number("SELECT COUNT(*) FROM notification WHERE target_type='PENALTY' AND target_id="+pid+" AND recipient_id<>2"));
     }
 
     @Test void notificationPagesAndUnreadFilter(){

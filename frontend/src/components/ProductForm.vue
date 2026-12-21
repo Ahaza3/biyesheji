@@ -1,6 +1,10 @@
 <template>
   <section>
     <h2>{{draft.id?'编辑商品':'发布闲置'}}</h2>
+    <div v-if="draft.auditStatus==='BLOCKED'" class="review-note">
+      <b>请按审核意见修改，保存后单独送审</b>
+      <p class="desc">{{draft.auditReason}}</p>
+    </div>
     <form @submit.prevent="save">
       <div class="publish-grid">
         <div>

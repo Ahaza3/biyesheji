@@ -182,7 +182,7 @@ public class GovernanceService {
         if(version==null)throw invalid();
         var p=products.lock(id);
         if(p==null||!same(p,"seller_id",uid))throw denied();
-        if(!db.revised(id,version)||db.auditState(id,version,"BLOCKED","PENDING")!=1)
+        if(!products.revised(uid,id)||db.auditState(id,version,"BLOCKED","PENDING")!=1)
             throw error(409,"REVISION_REQUIRED","请先修改违规商品并保存，再提交最新版本");
         db.submit(id,version+1);
         return Map.of("version",version+1,"auditStatus","PENDING");

@@ -72,3 +72,42 @@ dialog:has(.admin-panel){width:min(94vw,760px)}
   .editor .save-row .primary{padding-inline:14px}
   .editor .upload-area{min-height:112px}
 }
+
+/* 举报、处罚和申诉 */
+.my-cases .review-tabs{grid-template-columns:1fr 1fr;margin-bottom:12px}
+.my-cases .panel-actions{min-height:52px}
+.my-cases .review-filter,.review-filter select{margin:0}
+.review-entry{padding:18px 0;border-top:1px dashed #c3ccd7;animation:enter .18s ease-out}
+.review-title{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.review-entry small,.proof-messages small{font-weight:400;font-size:13px;margin:6px 0}
+.review-badge{font-size:13px;font-weight:600;color:#175442;background:#dcf4e7;padding:4px 10px;border-radius:14px}
+.review-badge.PENDING{background:#fff0c2;color:#754109}
+.review-badge.ACTIVE{background:#ffe6de;color:#952c18}
+.review-note{background:#edf4ff;border-radius:10px;padding:14px;line-height:1.7;margin:12px 0;font-size:14px;overflow-wrap:anywhere}
+.review-note b{color:var(--blue)}
+.review-note p{margin:5px 0 10px}
+.review-note p:last-child{margin-bottom:0}
+.review-entry .link{padding-inline:0;min-height:44px}
+.review-entry .primary+.link{margin-left:14px}
+.my-cases [role=status],.report-form [role=status]{color:#175442;font-size:14px}
+.report-form>summary{min-height:44px;font-weight:600}
+.report-form[open]>summary{border-bottom:1px dashed var(--line)}
+.proof-picker{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin:12px 0}
+.proof-picker .attach-proof{position:relative;display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0;padding:0 12px;color:var(--blue);background:white;border:1px dashed #7592c3;border-radius:8px;cursor:pointer}
+.attach-proof input{position:absolute;inset:0;height:100%;opacity:0;cursor:pointer;margin:0}
+.attach-proof:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+.proof-picker .meta{font-size:13px}
+.proof-picker .proof-images{width:100%}
+.proof-picker button{position:relative}
+.proof-picker .el-icon-close{position:absolute;top:0;right:-4px;background:var(--ink);color:white;border-radius:50%;padding:6px}
+.proof-messages{margin:12px 0}
+.proof-messages label{display:flex;align-items:flex-start;gap:8px;cursor:pointer;min-height:44px;font-weight:400}
+.proof-messages span{min-width:0}
+.proof-messages b{display:block;font-size:13px;color:var(--muted)}
+.case .proof-messages input[type=checkbox]{flex:none;margin:4px 0 0}
+@media(max-width:600px){
+  dialog:has(.my-cases){height:100dvh;width:100%;max-width:none;max-height:none;margin:0;border-radius:0}
+  dialog:has(.my-cases) .close{position:fixed}
+  .my-cases .review-tabs{font-size:14px}
+  .proof-picker .meta{font-size:12px}
+}

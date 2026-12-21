@@ -9,9 +9,6 @@ public interface GovernanceMapper {
     @Select("SELECT EXISTS(SELECT 1 FROM penalty WHERE report_id=#{id})")
     boolean penalized(long id);
 
-    @Select("SELECT COALESCE(#{version}>MAX(product_version)+1,0) FROM product_audit WHERE product_id=#{id}")
-    boolean revised(long id,int version);
-
     @Select("""
         SELECT r.author_id authorId,r.recipient_id recipientId,r.order_id orderId
         FROM review r JOIN trade_order o ON o.id=r.order_id WHERE r.id=#{id} AND
@@ -35,7 +32,7 @@ public interface GovernanceMapper {
     void picture(long id,String key);
 
     @Select("""
-        SELECT r.id,r.type,r.description,r.created_at createdAt,r.status,r.reason,r.result,r.product_id productId,
+        SELECT r.id,r.type,r.description,r.created_at createdAt,r.handled_at handledAt,r.status,r.reason,r.result,r.product_id productId,
         r.reported_user_id userId,r.review_id reviewId,r.order_id orderId,a.nickname,
         IF(#{uid} IS NULL,p.title,NULL) title,IF(#{uid} IS NULL,p.version,NULL) version,
         IF(#{uid} IS NULL,p.description,NULL) productDescription,IF(#{uid} IS NULL,v.body,NULL) reviewBody,v.stars
@@ -77,7 +74,11 @@ public interface GovernanceMapper {
 
     @Select("""
         SELECT p.id,p.reason,p.starts_at startsAt,p.ends_at endsAt,p.original_type originalType,p.original_days originalDays,
-        p.current_type currentType,p.revoked_at revokedAt,a.id appealId,a.status,a.opinion,a.decision,a.reason appealReason
+        p.current_type currentType,p.revoked_at revokedAt,a.id appealId,a.status,a.opinion,a.decision,a.reason appealReason,
+        a.created_at appealedAt,a.decided_at decidedAt,
+        CASE WHEN p.revoked_at IS NOT NULL THEN 'REVOKED'
+             WHEN p.current_type='WARNING' THEN 'WARNING'
+             WHEN p.ends_at<=NOW(3) THEN 'EXPIRED' ELSE 'ACTIVE' END penaltyState
         FROM penalty p LEFT JOIN appeal a ON a.penalty_id=p.id
         WHERE p.user_id=#{uid} AND (#{id} IS NULL OR p.id=#{id}) ORDER BY p.id DESC LIMIT 20 OFFSET #{offset}
         """)

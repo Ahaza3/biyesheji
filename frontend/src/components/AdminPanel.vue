@@ -106,10 +106,11 @@
         <option disabled value="">请选择</option><option v-for="k in choices" :key="k" :value="k">{{labels[k]}}</option>
       </select></label>
       <p v-if="assigned&&result" class="meta">{{consequence}}</p>
-      <label v-if="punish||result==='REDUCE'">处罚档位<select v-model="level">
-        <option value="WARNING">警告</option><option v-for="n in [3,7,30]" :key="n" :value="n">限制 {{n}} 天</option>
+      <label v-if="punish||result==='REDUCE'">处罚档位<select v-model="level" :disabled="busy">
+        <option value="WARNING">警告</option><option v-for="n in levels" :key="n" :value="n">限制 {{n}} 天</option>
         <option v-if="punish" value="PERMANENT">永久限制交易</option>
       </select></label>
+      <p v-if="result==='REDUCE'" class="meta">减轻后仍从原处罚生效时间起算。警告不限制交易。</p>
       <label>{{punish?'处罚理由':'处理意见'}}<textarea :disabled="busy" v-model.trim="reason" required maxlength="2000"></textarea></label>
       <button class="primary" :disabled="busy||(assigned&&!ready)">{{punish?'确认处罚':'确认处理'}}</button>
     </form>
@@ -141,11 +142,12 @@ export default {
     },
     assigned(){return this.item?.handlerId!=null&&String(this.item.handlerId)===this.me.id&&!this.item.result},
     punish(){return this.tab==='reports'&&this.item.status==='RESOLVED'&&this.item.result!=='KEEP'&&!this.item.penalized},
+    levels(){return [3,7,30].filter(n=>this.punish||this.item.originalType==='PERMANENT'||n<this.item.originalDays)},
     choices(){
       if(this.tab==='disputes')return this.assigned?['COMPLETE','CANCEL']:[]
       if(this.tab==='product-audits')return this.item.result==='PENDING'?['APPROVE','REJECT']:[]
       if(this.item.status!=='PENDING')return []
-      if(this.tab==='appeals')return ['UPHOLD','REDUCE','REVOKE']
+      if(this.tab==='appeals')return this.item.originalType==='WARNING'?['UPHOLD','REVOKE']:['UPHOLD','REDUCE','REVOKE']
       if(this.tab==='reports')return ['KEEP',...(this.item.productId?['TAKEDOWN']:this.item.reviewId?['HIDE','INVALIDATE']:['VIOLATION'])]
       return []
     },
@@ -249,7 +251,10 @@ export default {
       const type=typeof this.level==='number'?'TEMP':this.level
       const body={type,days:type==='TEMP'?this.level:null,reason:this.reason,opinion:this.reason,result:this.result,
         decision:this.result,productVersion:r.productVersion||r.version,userId:r.userId,reportId:r.id}
-      const prompt=this.assigned?'确认'+this.labels[this.result]+'？'+this.consequence:punish?'确认执行处罚？':'确认提交此处理结果？'
+      const levelName=type==='TEMP'?'限制交易 '+this.level+' 天':this.labels[type]
+      const prompt=this.assigned?'确认'+this.labels[this.result]+'？'+this.consequence:
+        punish?'确认对「'+r.nickname+'」执行'+levelName+'？':
+        this.result==='REDUCE'?'确认将处罚减为'+levelName+'？':'确认提交「'+this.labels[this.result]+'」？'
       if(!window.confirm(prompt))return
       try{
         await api(punish?'/admin/penalties':this.path+'/'+r.id+'/decision','POST',body)

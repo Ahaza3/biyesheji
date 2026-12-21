@@ -27,6 +27,7 @@ class MarketHttpTest {
     @Autowired JdbcTemplate db;
     @Autowired ImageStore images;
     @Autowired ObjectMapper json;
+    @Autowired com.hzx.market.service.TradeService trade;
 
     private MockHttpSession session(long uid) {
         var session=new MockHttpSession();
@@ -149,6 +150,21 @@ class MarketHttpTest {
         } finally {
             java.nio.file.Files.delete(uploaded);
         }
+    }
+
+    @Test void blockedSlotsRequireActualChange() throws Exception {
+        trade.takedown(5,2,1,"调整面交安排");
+        var detail=call(1,get("/me/products/2"),"").andReturn().getResponse();
+        var slots=json.readTree(detail.getContentAsByteArray()).at("/data/slots");
+        var input=json.createObjectNode().put("version",2);
+        input.set("slots",slots);
+        call(1,put("/products/2/slots"),input.toString()).andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("REVISION_REQUIRED"));
+        ((com.fasterxml.jackson.databind.node.ObjectNode)slots.get(0)).put("place","图书馆南门");
+        call(1,put("/products/2/slots"),input.toString()).andExpect(status().isOk());
+        call(2,post("/products/2/resubmit"),"{\"version\":3}").andExpect(status().isForbidden());
+        call(1,post("/products/2/resubmit"),"{\"version\":3}").andExpect(status().isOk());
+        call(2,get("/products/2"),"").andExpect(status().isNotFound());
     }
 
     @Test void changingCategoryClearsHiddenFields() throws Exception {

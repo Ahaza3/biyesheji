@@ -1,6 +1,6 @@
 # P2-01 核心交易回归 · 2026-12-21
 
-本轮在全新 MySQL 测试库运行 `mvn package`，51 项通过，失败、错误、跳过均为 0。以下按原简报整理本地验证范围。实体手机及双环境验收仍待完成。
+本轮在全新 MySQL 测试库运行 `mvn package`，56 项通过，失败、错误、跳过均为 0。以下按原简报整理本地验证范围。实体手机及双环境验收仍待完成。
 
 ## 用例与自动化证据
 
@@ -12,6 +12,8 @@
 | TC11 交接 | 双方同时确认仅结算一次，无人确认到期取消，单方确认按较晚时间计算争议期限 | TradeTest.simultaneousHandover、BoundaryTest.twoHours、laterOfFirstConfirmationAndEnd |
 | TC12 评价 | 互评后公开，单评到期公开。双方均未评价时，满 7 天拒绝补评，评价和公开通知均为 0 条 | CommunityTest.reviewPrivacyAndModeration、singleReviewDeadline、noReviewAtDeadline |
 | TC14 治理 | 评价举报仅展示选取的留言，作废后移出公开评价。处罚和申诉按权限处理 | CommunityTest.selectedMessagesOnly、reviewPrivacyAndModeration、restrictionsAndAppeals |
+| TC14 商品复核 | 违规下架取消原预约后不能直接送审。原样保存和原样提交时段均被拒绝，退回后需要重新修改。旧版本、非卖家和重复送审均被拒绝 | CommunityTest.autoCancellationIsNotSellerRevision、unchangedSaveIsNotSellerRevision、auditVersion、rejectionStartsNewRevisionRound、MarketHttpTest.blockedSlotsRequireActualChange |
+| TC14 限制期限 | 限制 7 天减为 3 天，从原生效时刻起算。到期后显示已到期并恢复交易资格。处罚与申诉结果只通知本人 | CommunityTest.penaltyHistoryAndExpiry |
 | TC15 发布与编辑 | 缺少标题、描述、分类、成色、价格、区域或图片时拒绝发布。修改他人商品、旧版覆盖和预约后编辑均被拒绝 | MarketHttpTest.publishAndFindTextbook、editsAndSlots、changingCategoryClearsHiddenFields |
 | TC16 事务回滚 | 使用其他商品的时段触发预约失败，商品恢复 FREE、版本仍为 1、订单数为 0，重试成功 | TradeTest.rollbackAndDeadlines |
 | TC17 争议 | 双方提交的证据由经办人查阅，结案后拒绝补证和读取完整留言 | CommunityTest.claimAndClose、TradeTest.evidenceAndRuling |
@@ -41,6 +43,23 @@
 - 两名管理员同时领取仅一人成功。相反裁定仅一个生效，结案后不可读完整留言。
 
 ## 浏览器验证
+
+### 举报、处罚申诉与商品复核
+
+**缺陷复现及修复。** 旧版依据商品版本号推断卖家是否修改。下架后系统取消预约会再次增加版本号，卖家未改商品也能送审。原样保存也会增加版本号。修复前两条针对性测试均失败。现在下架商品保存时比较商品字段、图片顺序和有效面交时段。实际修改才在现有 `operation_log` 中写入关联本轮审核编号的 `REVISE` 记录。详情操作和送审接口共用这一条件，送审仍需核对卖家、商品状态及版本。是否改正违规内容仍由管理员复核。
+
+**旧数据。** 未改表、未回填历史修改。旧版已修改但还未送审的下架商品没有新记录，需再实际修改并保存一次。已在待复核队列中的商品可继续审核。
+
+使用独立浏览器联调库和 Chrome，覆盖 1440×900、390×844、320×844。前端生产构建通过。以下编号仅指本次测试数据。
+
+| 流程 | 实测结果 |
+|---|---|
+| 商品举报 | 买家添加、移除并重新选择凭证，提交后可从回执查看进度。管理员处理后，从审核消息进入可见意见。卖家收到对应商品的下架通知。 |
+| 订单举报 | 订单 2 有两条留言。恶意骚扰类型未选凭证时被拦截，选中一条后提示清除。管理员读取举报 4，仅返回选中的留言。 |
+| 申诉与权限 | 限制 7 天只能减为 3 天或警告，警告只能维持或撤销。模拟 403 后详情隐藏，重新加载恢复。返回消息中心后保留审核分类，放弃离开可继续填写申诉。 |
+| 提交与断网 | 申诉 2 写入后拦截后续读取，页面仍显示回执，重试只读取。另测处罚 3，在服务器成功写入后丢弃提交响应，页面重新查询得到申诉 3。浏览器记录一次提交，数据库仅有一条对应申诉。 |
+| 解限与复核 | 处罚 2 减为警告后账号可交易，商品 3 仍下架。原样保存返回 409。补充磨损说明后可单独送审，管理员复核通过，买家重新读取商品成功。 |
+| 操作与布局 | 320 像素窗口下，400 个连续字母可在申诉输入框换行，Tab 可聚焦图片控件。三个宽度均检查弹窗横向溢出，减弱动效会话关闭入场动画。 |
 
 ### 个人资料、发布与争议裁定复测
 

@@ -71,7 +71,7 @@ public class ProductService {
                 if(owner && !"NORMAL".equals(row.get("auditStatus")))row.put("auditReason",products.latestOpinion(q.id()));
                 if(owner && "FREE".equals(row.get("tradeStatus"))){
                     if(!"PENDING".equals(row.get("auditStatus")))actions.add("EDIT");
-                    if("BLOCKED".equals(row.get("auditStatus")))actions.add("RESUBMIT");
+                    if("BLOCKED".equals(row.get("auditStatus"))&&products.revised(q.uid(),q.id()))actions.add("RESUBMIT");
                     if("NORMAL".equals(row.get("auditStatus"))){
                         if("NONE".equals(row.get("pauseReason")))actions.add("PAUSE");
                         else if(!restricted)actions.add("RELIST");
@@ -171,6 +171,29 @@ public class ProductService {
         return persist(uid,id,p,true);
     }
 
+    private static String clean(Object value){
+        return value==null?"":value.toString().strip();
+    }
+
+    private boolean changed(long id,Map<String,Object> current,Draft p,List<String> previous,boolean replaceSlots){
+        if(!Objects.equals(current.get("category_id"),p.categoryId())
+                || p.price().compareTo((BigDecimal)current.get("price"))!=0
+                || !previous.equals(p.imageKeys()))return true;
+        if(!clean(current.get("title")).equals(clean(p.title()))
+                || !clean(current.get("description")).equals(clean(p.description()))
+                || !clean(current.get("condition_code")).equals(clean(p.conditionCode()))
+                || !clean(current.get("area")).equals(clean(p.area()))
+                || !clean(current.get("edition")).equals(clean(p.edition()))
+                || !clean(current.get("model")).equals(clean(p.model()))
+                || !clean(current.get("fault_text")).equals(clean(p.faultText())))return true;
+        if(!replaceSlots)return false;
+        var order=Comparator.comparing(Slot::startAt).thenComparing(Slot::endAt).thenComparing(Slot::place);
+        var old=products.slots(id).stream().map(s->new Slot((LocalDateTime)s.get("startAt"),
+                (LocalDateTime)s.get("endAt"),clean(s.get("place")))).sorted(order).toList();
+        var next=p.slots().stream().map(s->new Slot(s.startAt(),s.endAt(),clean(s.place()))).sorted(order).toList();
+        return !old.equals(next);
+    }
+
     private Map<String,Object> persist(long uid,Long id,Draft p,boolean replaceSlots) {
         accounts.lock(uid);
         var profile=users.profile(uid);
@@ -178,7 +201,7 @@ public class ProductService {
             throw error(403,"VERIFY_REQUIRED","请先完成模拟校园认证");
         if(id==null && Boolean.TRUE.equals(profile.get("tradeRestricted")))
             throw error(403,"TRADE_RESTRICTED","当前账号限制交易");
-        if(id!=null) editable(uid,id,p.version());
+        var current=id==null?null:editable(uid,id,p.version());
         required(p.title(),120,"标题");
         required(p.area(),100,"面交区域");
         required(p.description(),10000,"描述");
@@ -207,6 +230,12 @@ public class ProductService {
             products.insert(uid,p);
             id=products.insertedId();
         } else {
+            if("BLOCKED".equals(current.get("audit_status"))){
+                if(!changed(id,current,p,previous,replaceSlots))
+                    throw error(409,"REVISION_REQUIRED","商品内容未变更，请按审核意见修改后再保存");
+                if(products.recordRevision(uid,id)!=1)
+                    throw error(409,"AUDIT_REQUIRED","缺少商品审核记录，请联系管理员");
+            }
             products.update(id,p);
             products.clearImages(id);
             if(replaceSlots) products.clearSlots(id);
