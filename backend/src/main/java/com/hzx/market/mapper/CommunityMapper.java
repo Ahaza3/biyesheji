@@ -130,9 +130,12 @@ public interface CommunityMapper {
     List<Map<String,Object>> counts(long uid);
 
     @Select("""
-        SELECT id,category,target_type targetType,target_id targetId,title,body,created_at createdAt,read_at readAt
-        FROM notification WHERE recipient_id=#{uid} AND id<=#{through} AND (#{category} IS NULL OR category=#{category})
-        AND (NOT #{unread} OR read_at IS NULL) ORDER BY id DESC LIMIT 20 OFFSET #{offset}
+        SELECT n.id,n.category,n.target_type targetType,n.target_id targetId,n.title,n.body,
+               n.created_at createdAt,n.read_at readAt,o.snapshot->>'$.title' orderTitle
+        FROM notification n LEFT JOIN trade_order o ON n.target_type='ORDER' AND o.id=n.target_id
+            AND (o.buyer_id=#{uid} OR o.seller_id=#{uid})
+        WHERE n.recipient_id=#{uid} AND n.id<=#{through} AND (#{category} IS NULL OR n.category=#{category})
+        AND (NOT #{unread} OR n.read_at IS NULL) ORDER BY n.id DESC LIMIT 21 OFFSET #{offset}
         """)
     List<Map<String,Object>> notifications(long uid,String category,boolean unread,long through,long offset);
 

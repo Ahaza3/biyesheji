@@ -252,11 +252,12 @@ public class TradeService {
 
     public Object messages(long uid,long id,long after) {
         detail(uid,id);
-        return messagePage(id,after);
+        return messagePage(id,after,uid);
     }
 
-    Object messagePage(long id,long after){
-        var rows=trades.messages(id,after);
+    Object messagePage(long id,long after,long viewer){
+        var rows=trades.messages(id,after,viewer);
+        rows.forEach(row->row.put("mine",flag(row.get("mine"))));
         boolean more=rows.size()>100;
         if(more)rows.remove(100);
         return Map.of("items",rows,"hasMore",more,"nextAfterId",rows.isEmpty()?String.valueOf(after):rows.get(rows.size()-1).get("id"));

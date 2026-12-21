@@ -70,8 +70,13 @@ class TradeTest {
             assertThrows(Failure.class,()->service.messages(other,id,0));
             Action action=new Action("cancel",null,null);
             service.act(winner,id,"cancel",action);
+            assertEquals(2,db.queryForObject("SELECT COUNT(*) FROM meetup_slot WHERE product_id=? AND removed_at IS NULL",Integer.class,pid));
             long next=book(other,booking(pid,0));
             service.act(winner,id,"cancel",action);
+            assertEquals(2,db.queryForObject("SELECT COUNT(*) FROM notification WHERE event_key=?",Integer.class,"ORDER:"+id+":CANCELLED"));
+            assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM operation_log WHERE order_id=? AND to_state='CANCELLED'",Integer.class,id));
+            System.out.printf("TC08/10 product=%d requestA=%s slotA=%d orderA=%d requestB=%s slotB=%d orderB=%d rebook=%d%n",
+                    pid,attempts[0].requestNo(),attempts[0].slotId(),a,attempts[1].requestNo(),attempts[1].slotId(),b,next);
             assertThrows(Failure.class,()->service.send(other,id,"old order"));
             assertThrows(Failure.class,()->service.messages(winner,next,0));
             assertThrows(Failure.class,()->service.send(winner,next,"not mine"));
@@ -156,6 +161,8 @@ class TradeTest {
         db.update("INSERT INTO product_image(product_id,file_key,sort_no) VALUES(?, 'snapshot-photo.png', 0)",pid);
         long old=book(2,booking(pid,0));
         service.act(1,old,"cancel",new Action("change price","PAUSE",null));
+        assertEquals("SELLER",db.queryForObject("SELECT pause_reason FROM product WHERE id=?",String.class,pid));
+        assertEquals(booking(pid,1).slotId(),db.queryForObject("SELECT id FROM meetup_slot WHERE product_id=? AND removed_at IS NULL",Long.class,pid));
         assertThrows(Failure.class,()->book(3,booking(pid,1)));
         db.update("UPDATE product SET price=50,description='revised',condition_code='used',pause_reason='NONE',version=version+1 WHERE id=?",pid);
         db.update("UPDATE product_image SET file_key='other.png' WHERE product_id=?",pid);
@@ -265,6 +272,8 @@ class TradeTest {
         Booking bad=new Booking(pid,booking(2,0).slotId(),1,"bad-"+pid);
         assertThrows(Failure.class,()->book(2,bad));
         assertEquals("FREE",db.queryForObject("SELECT trade_status FROM product WHERE id=?",String.class,pid));
+        assertEquals(1,db.queryForObject("SELECT version FROM product WHERE id=?",Integer.class,pid));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM trade_order WHERE product_id=?",Integer.class,pid));
         long id=book(2,booking(pid,0));
         db.update("UPDATE trade_order SET due_at=NOW() WHERE id=?",id);
         service.expire(id);

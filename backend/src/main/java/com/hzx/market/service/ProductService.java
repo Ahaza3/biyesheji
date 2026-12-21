@@ -32,7 +32,16 @@ public class ProductService {
     public record Slot(LocalDateTime startAt, LocalDateTime endAt,String place) {}
     public record Draft(Long categoryId,String title,String description,BigDecimal price,String conditionCode,
                         String area,String edition,String model,String faultText,List<String> imageKeys,
-                        List<Slot> slots,Integer version) {}
+                        List<Slot> slots,Integer version) {
+        public Draft {
+            // PATCH merges the previous values before binding the new category.
+            if (!Long.valueOf(2).equals(categoryId)) edition=null;
+            if (!Long.valueOf(1).equals(categoryId)) {
+                model=null;
+                faultText=null;
+            }
+        }
+    }
 
     private static boolean flag(Object value) {
         return Boolean.TRUE.equals(value) || (value instanceof Number n && n.intValue()!=0);

@@ -2,6 +2,7 @@
   <section>
     <form v-if="!me.loggedIn" @submit.prevent="auth">
       <h2>{{register?'注册拾集账号':'登录拾集'}}</h2>
+      <p v-if="intent" class="meta">登录并通过校园认证后，{{nextStep}}。</p>
       <label>用户名<input v-model.trim="username" autocomplete="username" required maxlength="64"></label>
       <label>密码<input v-model="password" type="password" :autocomplete="register?'new-password':'current-password'" required minlength="6"></label>
       <p v-if="error" role="alert">{{error}}</p>
@@ -9,9 +10,10 @@
       <button type="button" class="link" @click="register=!register; error='';password=''">{{register?'已有账号，去登录':'注册新账号'}}</button>
     </form>
     <template v-else>
-      <h2>个人中心</h2>
-      <p>{{me.role==='ADMIN'?'管理员':me.verified?'已通过模拟校园认证':'尚未认证'}}{{me.tradeRestricted?' · 交易受限':''}}</p>
-      <form @submit.prevent="save">
+      <h2>{{intent?'模拟校园认证':'个人中心'}}</h2>
+      <p v-if="intent" class="meta">{{me.nickname}}，认证后将{{nextStep}}。</p>
+      <p v-else>{{me.role==='ADMIN'?'管理员':me.verified?'已通过模拟校园认证':'尚未认证'}}{{me.tradeRestricted?' · 交易受限':''}}</p>
+      <form v-if="!intent" @submit.prevent="save">
         <label class="avatar"><img v-if="avatar" :src="'/api/files/'+avatar" alt="头像"><span v-else>☺</span>更换头像
           <input type="file" accept="image/jpeg,image/png" @change="changeAvatar" :disabled="busy">
         </label>
@@ -20,8 +22,8 @@
         <button :disabled="busy" class="primary">保存资料</button>
         <button type="button" class="link" :disabled="busy" @click="logout">退出登录</button>
       </form>
-      <form v-if="!me.verified && me.role==='USER'" @submit.prevent="verify">
-        <h3>模拟校园认证</h3>
+      <form v-if="!me.verified && me.role==='USER'" class="verification" @submit.prevent="verify">
+        <h3 v-if="!intent">模拟校园认证</h3>
         <small>仅使用演示学籍，例如周禾 · DEMO004</small>
         <label>模拟姓名<input required v-model.trim="realName"></label>
         <label>模拟学号<input required v-model.trim="studentNo"></label>
@@ -34,7 +36,8 @@
 <script>
 import {api,upload} from '../api/client'
 export default {
-  props:['me'],
+  props:['me','intent'],
+  computed:{nextStep(){return this.intent==='publish'?'继续发布闲置':'返回商品详情，重新选择面交时段'}},
   data(){return {register:false,username:'',password:'',busy:false,error:'',nickname:this.me.nickname,
     avatar:this.me.avatarKey,bio:this.me.bio||'',studentNo:'',realName:''}},
   methods:{

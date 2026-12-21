@@ -105,7 +105,7 @@ public class CommunityService {
     }
 
     public Object messages(long uid,long id,long after){
-        return trade.messagePage(handler(uid,id),after);
+        return trade.messagePage(handler(uid,id),after,uid);
     }
 
     public Object decide(long uid,long id,String result,String input){
@@ -171,7 +171,9 @@ public class CommunityService {
 
     public Object notifications(long uid,String category,boolean unread,int page){
         var result=counts(uid);
-        result.put("items",db.notifications(uid,category,unread,num(result,"throughId"),offset(page)));
+        var rows=db.notifications(uid,category,unread,num(result,"throughId"),offset(page));
+        result.put("hasMore",rows.size()>20);
+        result.put("items",rows.stream().limit(20).toList());
         return result;
     }
 

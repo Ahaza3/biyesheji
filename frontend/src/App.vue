@@ -11,7 +11,7 @@
       </form>
       <div class="right">
         <button v-if="me.role==='ADMIN'" @click="open('admin')" class="head-action workspace">管理工作台</button>
-        <button v-if="me.loggedIn" class="head-action" @click="open('inbox')" aria-label="消息">
+        <button v-if="me.loggedIn" class="head-action" @click="mailView=null;open('inbox')" aria-label="消息">
           <i class="el-icon-bell"></i><span>消息</span><b v-if="unread">{{unread>99?'99+':unread}}</b>
         </button>
         <button v-if="me.role==='ADMIN'" class="publish" @click="open('inspection')">商品巡查</button>
@@ -131,7 +131,8 @@
   </div>
   <dialog ref="panel" :class="{productDetail:panel==='detail',editor:panel==='edit'}" aria-label="拾集" @click.self="dismiss" @cancel.prevent="dismiss" @close="onClose">
     <admin-panel v-if="panel==='admin'" :me="me" @updated="load()"/>
-    <inbox v-if="panel==='inbox'" @count="unread=$event" @jump="jump"/>
+    <button v-if="mailView && ['orders','cases','account','detail'].includes(panel)" class="link back-mail" @click="open('inbox')"><i class="el-icon-arrow-left"></i> 返回消息中心</button>
+    <inbox v-if="panel==='inbox'" :initial="mailView" @count="unread=$event" @jump="jump"/>
     <my-cases v-if="panel==='cases'" :target="target"/>
     <reviews v-if="panel==='reviews'" :profile="seller"/>
     <inspection v-if="panel==='inspection'" @updated="load()"/>
@@ -140,8 +141,8 @@
       <button class="link" :disabled="busy" @click="favorite(selected)">取消收藏</button>
       <p role="alert" v-if="actionError">{{actionError}}</p>
     </section>
-    <orders @profile="profile" @revisit="revisit" v-if="panel==='orders'" :initial-id="orderId" @updated="load()"/>
-    <account-panel v-if="panel==='account'" :key="me.id||'guest'" :me="me" @changed="changed"/>
+    <orders @profile="profile" @revisit="revisit" v-if="panel==='orders'" :initial-id="orderId" :from-mail="!!mailView" @updated="load()"/>
+    <account-panel v-if="panel==='account'" :key="me.id||'guest'" :me="me" :intent="intent" @changed="changed"/>
     <product-form ref="editor" v-if="panel==='edit'" :product="selected" :categories="categories" :conditions="conditions" @saved="saved"/>
     <div class="detail-layout" v-if="panel==='detail' && selected">
       <div class="gallery" @keydown.left.prevent="stepImage(-1)" @keydown.right.prevent="stepImage(1)" @touchstart.passive="touchX=$event.touches[0].clientX" @touchend.passive="swipe($event)">
@@ -235,7 +236,7 @@ export default {
     menu:false,filterError:'',renderKey:0,touchX:0,
     pageIcons:{market:'el-icon-shop',favorites:'el-icon-star-off',history:'el-icon-time',products:'el-icon-s-goods'},
     channelIcons:{PERSONAL:'el-icon-magic-stick',LATEST:'el-icon-time',HOT:'el-icon-sunny'},
-    unread:0,target:null,channel:'PERSONAL',channels:{PERSONAL:'为你推荐',LATEST:'最新发布',HOT:'热门好物'},
+    unread:0,mailView:null,intent:'',target:null,channel:'PERSONAL',channels:{PERSONAL:'为你推荐',LATEST:'最新发布',HOT:'热门好物'},
     shared:'',seller:null,scores:{overall:'综合信用',buyer:'买家信用',seller:'卖家信用'},
     labels:['全部摊位','自习室','宿舍里','去户外','兴趣角'],
     pages:{market:'逛集市',favorites:'我的收藏',history:'浏览历史',products:'我的发布'},
@@ -269,20 +270,21 @@ export default {
       const id=this.me.id
       if(!id||document.hidden)return
       try{
-        const data=await api('/notifications/unread-count')
+        const data=this.panel==='inbox'?null:await api('/notifications/unread-count')
         if(this.me.id===id){
           const profile=await api('/me')
           if(this.me.id!==id)return
           if(profile.id!==id){this.sessionLost();return}
           if(this.me.id===id)this.me.tradeRestricted=profile.tradeRestricted
         }
-        if(id===this.me.id)this.unread=data.total
+        if(data&&id===this.me.id&&this.panel!=='inbox')this.unread=data.total
       }catch(e){if(this.panel==='inbox')this.tell(e.message)}
     },
     async profile(id){
       try{this.storefront(await api('/users/'+id))}catch(e){this.close();this.tell(e.message)}
     },
-    jump(n){
+    jump(n,view){
+      this.mailView=view
       if(n.targetType==='ORDER'){this.orderId=String(n.targetId);this.open('orders')}
       else if(n.targetType==='PRODUCT'){this.scope='products';this.load(1);this.show({id:n.targetId,title:'我的商品'})}
       else if(['REPORT','PENALTY'].includes(n.targetType)){this.target=n;this.open('cases')}
@@ -314,7 +316,9 @@ export default {
       this.$nextTick(()=>{
         dialog.scrollTop=0
         dialog.querySelector('section')?.scrollTo(0,0)
-        const preferred=panel==='account'||panel==='edit'?'input:not([type=file])':'.close'
+        const preferred=panel==='inbox'?'.mail-tabs [aria-pressed=true]':
+          panel==='account'&&this.intent&&this.me.loggedIn&&!this.me.verified?'.verification input':
+          panel==='account'||panel==='edit'?'input:not([type=file])':'.close'
         dialog.querySelector(preferred)?.focus({preventScroll:true})
       })
     },
@@ -323,7 +327,7 @@ export default {
       this.close()
     },
     close(){this.$refs.panel.close()},
-    onClose(){if(!this.$refs.panel.open){this.panel='';this.selected=null}},
+    onClose(){if(!this.$refs.panel.open){this.panel='';this.selected=null;this.mailView=null;this.intent=''}},
     async share(){
       const url=new URL('/',location.origin)
       url.searchParams.set('product',this.selected.id)
@@ -334,7 +338,7 @@ export default {
       if(this.recovering)return
       this.recovering=true
       this.close()
-      this.me={};this.items=[];this.seller=null;this.scope='market'
+      this.me={};this.items=[];this.seller=null;this.scope='market';this.mailView=null;this.intent=''
       this.panel='';this.selected=null;this.target=null;this.orderId=null;this.slot=null;this.requestNo='';this.sequence++
       this.tell('会话已变化，请重新确认登录状态')
       try{await this.init()}finally{this.recovering=false}
@@ -355,10 +359,19 @@ export default {
       }catch(e){this.error=e.message}
     },
     changed(me,msg){
-      if(this.me.id!==me.id){this.items=[];this.seller=null;this.orderId=null;this.target=null}
+      if(this.me.id!==me.id){
+        this.items=[];this.orderId=null;this.target=null;this.mailView=null
+        if(this.scope!=='seller'||!me.loggedIn)this.seller=null
+      }
       this.me=me
-      if(me.loggedIn && this.selected){
-        if(!me.verified && me.role!=='ADMIN'){this.$nextTick(()=>this.open('account'));return}
+      const intent=this.intent
+      if(me.loggedIn && intent && me.role==='USER' && !me.verified){
+        this.load(1);this.$nextTick(()=>this.open('account'));return
+      }
+      this.intent=''
+      if(me.loggedIn && intent==='publish' && me.role==='USER'){
+        this.load(1);this.publish()
+      }else if(me.loggedIn && this.selected){
         this.load(1);this.show(this.selected)
       }else{this.close();this.go('market')}
       this.tell(msg)
@@ -461,7 +474,7 @@ export default {
       finally{this.busy=false}
     },
     async book(){
-      if(!this.me.verified){this.open('account');return}
+      if(!this.me.verified){this.intent='book';this.open('account');return}
       if(this.me.tradeRestricted){this.actionError='当前账号限制交易';return}
       if(!this.slot){
         this.actionError='请先选择面交时段'
@@ -500,7 +513,7 @@ export default {
       finally{this.busy=false}
     },
     publish(){
-      if(!this.me.loggedIn||!this.me.verified){this.open('account');return}
+      if(!this.me.loggedIn||!this.me.verified){this.intent='publish';this.open('account');return}
       if(this.me.tradeRestricted){this.target={targetType:'PENALTY'};this.open('cases');return}
       this.selected=null
       this.open('edit')

@@ -1,6 +1,9 @@
 package com.hzx.market;
 
 import com.hzx.market.config.SessionGuard;
+import com.hzx.market.service.ImageStore;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.mock.web.MockMultipartFile;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +25,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class MarketHttpTest {
     @Autowired MockMvc http;
     @Autowired JdbcTemplate db;
+    @Autowired ImageStore images;
+    @Autowired ObjectMapper json;
 
     private MockHttpSession session(long uid) {
         var session=new MockHttpSession();
@@ -86,12 +91,17 @@ class MarketHttpTest {
         call(2,delete("/me/favorites/2"),"").andExpect(status().isOk());
         call(2,get("/me/favorites"),"").andExpect(jsonPath("$.data.total").value(0));
         assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM favorite WHERE user_id=2 AND product_id=2 AND removed_at IS NOT NULL",Integer.class));
+        call(2,put("/me/favorites/2"),"").andExpect(status().isOk());
+        assertEquals(2,db.queryForObject("SELECT COUNT(*) FROM favorite WHERE user_id=2 AND product_id=2",Integer.class));
+        call(2,get("/me/favorites"),"").andExpect(jsonPath("$.data.total").value(1));
     }
 
     @Test void editsAndSlots() throws Exception {
         call(3,patch("/products/2"),"{\"version\":1,\"price\":99}").andExpect(status().isNotFound());
         call(1,put("/products/2/slots"),"{\"version\":1,\"slots\":[]}").andExpect(status().isOk());
         call(3,get("/products/2"),"").andExpect(jsonPath("$.data.availability").value("NO_SLOTS"));
+        call(3,put("/me/favorites/2"),"").andExpect(status().isOk());
+        call(3,get("/me/favorites"),"").andExpect(jsonPath("$.data.items[0].title").exists());
         call(1,put("/products/2/slots"),"""
             {"version":2,"slots":[{"startAt":"2099-05-01T14:00","endAt":"2099-05-01T15:00","place":"A"}]}
             """).andExpect(status().isOk());
@@ -105,6 +115,58 @@ class MarketHttpTest {
             """.formatted(slot)).andExpect(status().isCreated());
         call(1,patch("/products/2"),"{\"version\":5,\"price\":60}").andExpect(status().isConflict());
         call(1,put("/products/2/slots"),"{\"version\":5,\"slots\":[]}").andExpect(status().isConflict());
+    }
+
+    @Test void publishAndFindTextbook() throws Exception {
+        var png=new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2,2,java.awt.image.BufferedImage.TYPE_INT_RGB),"png",png);
+        var file=new MockMultipartFile("file","book.png","image/png",png.toByteArray());
+        var session=session(1);
+        var response=http.perform(multipart("/uploads").file(file).param("purpose","PRODUCT")
+                .session(session).header("X-CSRF-Token",SessionGuard.token(session)))
+            .andExpect(status().isCreated()).andReturn().getResponse();
+        String key=json.readTree(response.getContentAsByteArray()).at("/data/fileKey").asText();
+        var uploaded=images.find(key);
+        try {
+            String draft="""
+                {"title":"回归测试教材","description":"无笔记","categoryId":2,"edition":"第三版",
+                 "conditionCode":"9成新","price":28.50,"area":"一教","imageKeys":["%s"],
+                 "slots":[{"startAt":"2099-03-01T12:00","endAt":"2099-03-01T13:00","place":"一教大厅"}]}
+                """.formatted(key);
+            for(String field:new String[]{"title","description","categoryId","conditionCode","price","area","imageKeys"}){
+                var incomplete=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(draft);
+                incomplete.remove(field);
+                call(1,post("/products"),incomplete.toString()).andExpect(status().isBadRequest());
+            }
+            call(2,post("/products"),draft).andExpect(status().isForbidden());
+            var created=call(1,post("/products"),draft).andExpect(status().isCreated()).andReturn().getResponse();
+            String id=json.readTree(created.getContentAsByteArray()).at("/data/id").asText();
+            call(2,get("/products").param("keyword","回归测试").param("categoryId","2")
+                .param("minPrice","28").param("maxPrice","29").param("conditionCode","9成新"),"")
+                .andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].id").value(id));
+            call(2,get("/products/"+id),"").andExpect(jsonPath("$.data.edition").value("第三版"))
+                .andExpect(jsonPath("$.data.slots[0].place").value("一教大厅"));
+        } finally {
+            java.nio.file.Files.delete(uploaded);
+        }
+    }
+
+    @Test void changingCategoryClearsHiddenFields() throws Exception {
+        call(1,patch("/products/1"),"""
+            {"version":1,"model":"X100","faultText":"左耳偶尔断连"}
+            """).andExpect(status().isOk());
+        call(2,get("/products/1"),"").andExpect(jsonPath("$.data.model").value("X100"))
+            .andExpect(jsonPath("$.data.faultText").value("左耳偶尔断连"));
+        call(1,patch("/products/1"),"""
+            {"version":2,"categoryId":2,"edition":"第三版"}
+            """).andExpect(status().isOk());
+        call(2,get("/products/1"),"").andExpect(jsonPath("$.data.edition").value("第三版"))
+            .andExpect(jsonPath("$.data.model").doesNotExist())
+            .andExpect(jsonPath("$.data.faultText").doesNotExist());
+        call(1,patch("/products/1"),"""
+            {"version":3,"categoryId":4,"edition":"第三版"}
+            """).andExpect(status().isOk());
+        call(2,get("/products/1"),"").andExpect(jsonPath("$.data.edition").doesNotExist());
     }
 
     @Test void guestAndDailyViews() throws Exception {

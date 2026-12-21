@@ -88,6 +88,18 @@ class CommunityTest {
         assertThrows(Failure.class,()->community.review(2,oid,review));
     }
 
+    @Test void noReviewAtDeadline(){
+        long oid=book();
+        trade.act(1,oid,"confirm",null);
+        trade.act(2,oid,"confirm",null);
+        db.update("UPDATE trade_order SET completed_at=NOW(3)-INTERVAL 7 DAY WHERE id=?",oid);
+        community.publishDue(oid);
+        for(long uid:new long[]{1,2})
+            assertThrows(Failure.class,()->community.review(uid,oid,new CommunityService.Review(5,null,null)));
+        assertEquals(0,number("SELECT COUNT(*) FROM review WHERE order_id="+oid));
+        assertEquals(0,number("SELECT COUNT(*) FROM notification WHERE event_key='PUBLIC:"+oid+"'"));
+    }
+
     @Test void singleReviewDeadline(){
         long oid=book();
         trade.act(1,oid,"confirm",null);
@@ -136,6 +148,51 @@ class CommunityTest {
         assertThrows(Failure.class,()->governance.audit(5,a,new Decision("APPROVE","ok",3,null,null,null,null)));
         governance.audit(5,a,new Decision("APPROVE","ok",4,null,null,null,null));
         assertEquals("NORMAL",products.lock(2).get("audit_status"));
+    }
+
+    @Test void notificationPagesAndUnreadFilter(){
+        for(int i=1;i<=20;i++)social.notice(4,"SYSTEM","ACCOUNT",4,"消息"+i,"body","page-"+i);
+        var full=(Map<?,?>)community.notifications(4,"SYSTEM",true,1);
+        assertEquals(false,full.get("hasMore"));
+        assertEquals(20,((List<?>)full.get("items")).size());
+        social.notice(4,"SYSTEM","ACCOUNT",4,"消息21","body","page-21");
+        social.notice(4,"AUDIT","ACCOUNT",4,"审核","body","page-audit");
+        var first=(Map<?,?>)community.notifications(4,"SYSTEM",true,1);
+        assertEquals(true,first.get("hasMore"));
+        assertEquals(20,((List<?>)first.get("items")).size());
+        assertEquals(22L,first.get("total"));
+        assertEquals(21L,((Map<?,?>)first.get("byCategory")).get("SYSTEM"));
+        var second=(Map<?,?>)community.notifications(4,"SYSTEM",true,2);
+        assertEquals(false,second.get("hasMore"));
+        var rows=(List<?>)second.get("items");
+        assertEquals(1,rows.size());
+        assertEquals("消息1",((Map<?,?>)rows.get(0)).get("title"));
+        community.read(4,null,id(full,"throughId"));
+        var remaining=(Map<?,?>)community.notifications(4,"SYSTEM",true,1);
+        assertEquals(1,((List<?>)remaining.get("items")).size());
+        assertEquals(2L,remaining.get("total"));
+    }
+
+    @Test void messageDirectionUsesAccountNotNickname(){
+        db.update("UPDATE account SET nickname='同学' WHERE id IN (1,2)");
+        long oid=book();
+        long first=id(trade.send(2,oid,"买家留言"),"id");
+        trade.send(1,oid,"卖家留言");
+        var inbox=community.notifications(2,"INTERACTION",false,1).toString();
+        assertTrue(inbox.contains("orderTitle=高等数学"));
+        assertFalse(inbox.contains("卖家留言"));
+        social.notice(4,"TRADE","ORDER",oid,"旧通知","body","orphan");
+        assertFalse(community.notifications(4,null,false,1).toString().contains("高等数学"));
+        for(long viewer:new long[]{1,2}){
+            var page=(Map<?,?>)trade.messages(viewer,oid,0);
+            var rows=(List<?>)page.get("items");
+            assertEquals(viewer==2,((Map<?,?>)rows.get(0)).get("mine"));
+            assertEquals(viewer==1,((Map<?,?>)rows.get(1)).get("mine"));
+            assertFalse(page.toString().contains("senderId"));
+            var next=(Map<?,?>)trade.messages(viewer,oid,first);
+            assertEquals(1,((List<?>)next.get("items")).size());
+        }
+        assertThrows(Failure.class,()->trade.messages(3,oid,0));
     }
 
     @Test void notificationBoundary(){

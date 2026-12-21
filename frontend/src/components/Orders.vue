@@ -1,6 +1,6 @@
 <template>
   <section class="orders">
-    <template v-if="!order">
+    <template v-if="!order && !requestedId">
       <h2>我的订单</h2>
       <div class="pair">
         <label>交易身份<select v-model="role" :disabled="busy" @change="list(1)">
@@ -10,7 +10,7 @@
           <option value="">全部状态</option><option v-for="(label,key) in state" :key="key" :value="key">{{label}}</option>
         </select></label>
       </div>
-      <p v-if="!busy && !items.length">暂无匹配的订单</p>
+      <p v-if="!busy && !error && !items.length">暂无匹配的订单</p>
       <button v-for="o in items" :key="o.orderId" class="order-row" @click="select(o.orderId)">
         <div class="order-summary">
           <photo :item="{coverKey:o.snapshot.images[0]}" :order-id="o.orderId"/>
@@ -25,14 +25,21 @@
       <button v-if="page>1" class="link" @click="list(page-1)">上一页</button>
       <button v-if="page*10<total" class="link" @click="list(page+1)">下一页</button>
     </template>
-    <template v-else>
-      <button class="link" @click="list(page)">‹ 我的订单</button>
-      <h2>{{state[order.status]}}</h2>
-      <small>订单 #{{order.orderId}} · {{order.myRole==='BUYER'?'卖家':'买家'}} {{order.counterparty}}</small>
-      <button class="link" @click="$emit('profile',order.counterpartyId)">查看对方主页</button>
-      <h3>{{order.snapshot.title}}</h3>
-      <p>¥{{order.agreedPrice}} · {{order.snapshot.conditionCode}} · {{order.snapshot.place}}<br>
-        {{time(order.startAt)}} 至 {{time(order.endAt)}}</p>
+    <template v-else-if="order">
+      <button v-if="!fromMail" class="link" :disabled="busy" @click="list(page)">‹ 我的订单</button>
+      <div class="trade-heading">
+        <h2>{{state[order.status]}}</h2>
+        <span>订单 #{{order.orderId}}</span>
+      </div>
+      <div class="order-summary">
+        <photo :item="{coverKey:order.snapshot.images[0]}" :order-id="order.orderId"/>
+        <div><b>{{order.snapshot.title}}</b><small>{{order.snapshot.conditionCode}}</small><strong>¥{{order.agreedPrice}}</strong></div>
+      </div>
+      <div class="meet-info">
+        <div><i class="el-icon-location-outline"></i>{{order.snapshot.place}}</div>
+        <div><i class="el-icon-time"></i>{{time(order.startAt)}} 至 {{order.endAt.slice(0,10)===order.startAt.slice(0,10)?order.endAt.slice(11,16):time(order.endAt)}}</div>
+        <button @click="$emit('profile',order.counterpartyId)"><i class="el-icon-user"></i>{{order.myRole==='BUYER'?'卖家':'买家'}} · {{order.counterparty}} ›</button>
+      </div>
       <details><summary>预约时的商品快照</summary>
         <div class="snapshots">
           <photo v-for="(key,i) in order.snapshot.images" :key="i" :order-id="order.orderId" :item="{coverKey:key}"/>
@@ -48,10 +55,12 @@
       <p v-if="order.myDisputeReason">我的申请 · {{order.myDisputeReason}}</p>
       <p v-if="order.status==='COMPLETED'">已模拟结算 ¥{{order.agreedPrice}}，未发生线上扣款。</p>
       <p v-if="order.status==='DISPUTED'">争议已登记，等待处理。商品保持锁定，暂停结算。</p>
-      <p v-if="order.dueAt">{{waiting?'未确认将自动取消':'未回应将转入争议'}} · {{time(order.dueAt)}}</p>
-      <p v-if="order.dueAt" class="slot">{{remaining}}</p>
+      <div v-if="order.dueAt" class="deadline">
+        <span>{{waiting?'未确认将自动取消':'未回应将转入争议'}} · {{time(order.dueAt)}}</span>
+        <strong>{{remaining}}</strong>
+      </div>
       <p v-if="confirmed">你已确认交接 · {{time(confirmed)}}</p>
-      <div v-if="active && !mode">
+      <div v-if="active && !mode" class="trade-actions">
         <button class="primary" v-if="order.allowedActions.includes('CONFIRM')" @click="mode='confirm'">确认交接</button>
         <button class="link" @click="mode=waiting?'cancel':'disputes'">{{waiting?'取消预约':'申请争议'}}</button>
       </div>
@@ -68,15 +77,23 @@
         <button type="button" class="link" @click="mode=''" :disabled="busy">{{mode==='confirm'?'暂不确认':'暂不操作'}}</button>
       </form>
       <h3>订单留言</h3>
-      <div class="messages"><p v-for="m in messages" :key="m.id"><img v-if="m.avatarUrl" class="face" :src="m.avatarUrl" alt=""><span v-else class="face">{{m.nickname.slice(0,1)}}</span> <b>{{m.nickname}}</b>　{{m.body}}</p></div>
-      <form v-if="active" @submit.prevent="send">
-        <input v-model.trim="body" placeholder="协调面交时间和地点" required maxlength="2000">
-        <button class="link" :disabled="busy">发送留言</button>
+      <p role="alert" v-if="error">{{error}} <button class="link" :disabled="busy" @click="retry">重新加载</button></p>
+      <div class="messages" ref="thread" role="log" aria-label="订单留言" tabindex="0">
+        <div v-for="m in messages" :key="m.id" class="chat-line" :class="{mine:m.mine}">
+          <img v-if="m.avatarUrl" class="face" :src="m.avatarUrl" alt=""><span v-else class="face">{{m.nickname.slice(0,1)}}</span>
+          <div><small>{{m.mine?'我':m.nickname}} · {{time(m.createdAt).slice(5)}}</small><p>{{m.body}}</p></div>
+        </div>
+        <p v-if="!messages.length&&!error&&!busy" class="meta">暂无留言{{active?'，可以在这里确认面交安排。':'。'}}</p>
+      </div>
+      <form v-if="active" class="composer" @submit.prevent="send">
+        <input aria-label="订单留言" v-model="body" :disabled="sending" placeholder="协调面交时间和地点" required maxlength="2000">
+        <button class="primary" :disabled="busy||!body.trim()">发送留言</button>
       </form>
       <order-community :key="order.orderId+order.status" :order="order" :messages="messages" @updated="run(()=>refresh(order.orderId))"/>
     </template>
     <p v-if="busy && !order" role="status">正在读取订单…</p>
-    <p role="alert" v-if="error">{{error}} <button class="link" @click="order?run(()=>refresh(order.orderId)):list(page)">刷新</button></p>
+    <p role="alert" v-if="error&&!order">{{error}} <button class="link" :disabled="busy" @click="retry">重新加载</button></p>
+    <button v-if="requestedId&&!order&&!busy&&!fromMail" class="link" @click="list(page)">‹ 我的订单</button>
   </section>
 </template>
 <script>
@@ -85,8 +102,9 @@ import OrderCommunity from './OrderCommunity.vue'
 import Photo from './Photo.vue'
 export default {
   components:{Photo,OrderCommunity},
-  props:['initialId'],
+  props:['initialId','fromMail'],
   data:()=>({now:serverNow(),role:'',status:'',order:null,items:[],total:0,page:1,messages:[],busy:false,error:'',mode:'',sellerAction:'',body:'',reason:'',
+    sending:false,requestedId:null,revision:0,
     state:{WAITING:'待交接',ONE_CONFIRMED:'单方已确认',COMPLETED:'已完成',CANCELLED:'已取消',DISPUTED:'争议处理中'}}),
   computed:{
     waiting(){return this.order.status==='WAITING'},
@@ -104,16 +122,18 @@ export default {
     this.clock=setInterval(()=>{
       const previous=this.seconds
       this.now=serverNow()
-      if(previous>0 && this.seconds<=0 && !this.busy && !document.hidden)this.run(()=>this.refresh(this.order.orderId))
+      if(previous>0 && this.seconds<=0)this.poll()
     },1000)
     this.initialId?this.select(this.initialId):this.list(1)},
-  beforeDestroy(){clearInterval(this.timer);clearInterval(this.clock)},
+  beforeDestroy(){this.revision++;clearInterval(this.timer);clearInterval(this.clock)},
   methods:{
     time(t){return t.slice(0,16).replace('T',' ')},
-    async run(action){
+    async run(action,background=false){
       if(this.busy)return
-      this.busy=true;this.error=''
+      const rev=++this.revision
+      this.busy=!background;this.error=''
       try{await action()}catch(e){
+        if(rev!==this.revision)return
         this.error=e.message
         if(['FORBIDDEN','UNAVAILABLE','LOGIN_REQUIRED'].includes(e.code)){
           clearInterval(this.timer);this.order=null;this.items=[];this.messages=[];this.mode='';this.body='';this.reason=''
@@ -121,13 +141,25 @@ export default {
           this.mode=''
           await this.refresh(this.order.orderId).catch(()=>{})
         }
-      }finally{this.busy=false}
+      }finally{if(rev===this.revision)this.busy=false}
+    },
+    retry(){
+      if(this.order)this.run(()=>this.refresh(this.order.orderId))
+      else if(this.requestedId)this.select(this.requestedId)
+      else this.list(this.page)
+    },
+    async poll(){
+      if(document.hidden||this.busy||this.polling||this.error||!this.order)return
+      this.polling=true
+      try{await this.run(()=>this.refresh(this.order.orderId),true)}
+      finally{this.polling=false}
     },
     list(page){
       if(this.busy)return
       clearInterval(this.timer)
+      this.requestedId=null
       this.$el?.closest('dialog')?.scrollTo(0,0)
-      this.order=null;this.mode='';this.body='';this.reason='';this.messages=[];this.sellerAction=''
+      this.order=null;this.mode='';this.body='';this.reason='';this.messages=[];this.sellerAction='';this.items=[];this.page=page
       this.run(async()=>{
         const query=new URLSearchParams({page})
         if(this.role)query.set('myRole',this.role)
@@ -138,32 +170,52 @@ export default {
     },
     select(id){
       this.run(async()=>{
-        this.order=await api('/orders/'+id)
+        this.requestedId=id
+        const latest=await api('/orders/'+id)
         this.$el?.closest('dialog')?.scrollTo(0,0)
         if(this._isDestroyed)return
-        this.timer=setInterval(()=>{if(!document.hidden&&!this.busy&&!this.error)this.run(()=>this.refresh(id))},6000)
-        await this.refresh(id)
+        this.order=latest;this.now=serverNow()
+        this.timer=setInterval(this.poll,6000)
+        await this.readMessages(id,this.revision,true)
       })
     },
-    async refresh(id){
+    async refresh(id,follow=false){
+      const rev=this.revision
       const latest=await api('/orders/'+id)
-      if(this.order.status!==latest.status){this.mode='';this.$emit('updated')}
+      if(rev!==this.revision)return
+      if(this.order.status!==latest.status){this.mode='';this.reason='';this.sellerAction='';this.$emit('updated')}
       this.now=serverNow()
       this.order=latest
+      await this.readMessages(id,rev,follow)
+    },
+    async readMessages(id,rev,follow){
       let more
       do{
         const after=this.messages.at(-1)?.id||0
-        const result=await api('/orders/'+id+'/messages?afterId='+after)
+        const result=await api('/orders/'+id+'/messages?afterId='+after).catch(e=>{
+          e.message='留言加载失败，'+e.message
+          throw e
+        })
+        if(rev!==this.revision)return
+        const thread=this.$refs.thread
+        const nearEnd=!thread||thread.scrollHeight-thread.scrollTop-thread.clientHeight<36
         this.messages.push(...result.items);more=result.hasMore
+        if(result.items.length&&(follow||nearEnd))this.$nextTick(()=>{
+          const el=this.$refs.thread
+          if(el&&rev===this.revision)el.scrollTop=el.scrollHeight
+        })
       }while(more)
     },
     send(){
       this.run(async()=>{
         const id=this.order.orderId
-        const result=await api('/orders/'+id+'/messages','POST',{body:this.body})
-        if(!result.expired)this.body=''
-        else this.error='订单已到期，留言未发送'
-        await this.refresh(id)
+        this.sending=true
+        try{
+          const result=await api('/orders/'+id+'/messages','POST',{body:this.body.trim()})
+          if(!result.expired)this.body=''
+          else this.error='订单已到期，留言未发送'
+        }finally{this.sending=false}
+        await this.refresh(id,true)
       })
     },
     act(){

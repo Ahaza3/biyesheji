@@ -163,9 +163,10 @@ public interface TradeMapper {
     void send(long id,long uid,String body);
 
     @Select("""
-        SELECT CAST(m.id AS CHAR) id,a.nickname,CONCAT('/api/files/',a.avatar_key) avatarUrl,m.body,m.created_at createdAt
+        SELECT CAST(m.id AS CHAR) id,a.nickname,CONCAT('/api/files/',a.avatar_key) avatarUrl,m.body,m.created_at createdAt,
+               m.sender_id=#{viewer} AS mine
         FROM order_message m JOIN account a ON a.id=m.sender_id
         WHERE m.order_id=#{id} AND m.id>#{after} ORDER BY m.id LIMIT 101
         """)
-    List<Map<String,Object>> messages(long id,long after);
+    List<Map<String,Object>> messages(long id,long after,long viewer);
 }
