@@ -1,4 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 850 180">
+<style>
+@media (prefers-reduced-motion:no-preference){
+  .plane{animation:fly .85s cubic-bezier(.2,.7,.25,1) both}
+  .trail{animation:draw .85s ease-out both}
+  @keyframes fly{from{opacity:0;transform:translate(-72px,31px)}}
+  @keyframes draw{from{opacity:0;stroke-dashoffset:70}}
+}
+</style>
 <defs>
  <g id="tree"><path fill="#60b894" d="M0 1Q-35 3-19-34Q-11-72 2-71Q15-69 22-28Q31 0 0 1"/><path d="M0 12V-47M0-17l11-14M0-9l-12-15" stroke="#21665a" stroke-width="2" fill="none"/></g>
  <pattern id="windows" width="26" height="29" patternUnits="userSpaceOnUse"><path d="M5 0h14v19H5z" fill="#6799cf"/><path d="M12 0v19" stroke="#fff"/></pattern>
@@ -21,7 +29,8 @@
 <use href="#tree" transform="translate(320 165) scale(1.35)"/><use href="#tree" x="371" y="159"/><use href="#tree" transform="translate(752 165) scale(1.7)"/><use href="#tree" x="703" y="169"/>
 <path d="M150 180Q228 121 277 155Q314 123 347 157Q387 130 408 161Q444 150 464 180M595 180Q641 136 666 157Q715 117 749 151Q790 62 851 113V180" fill="#339876"/>
 <path d="M265 180Q289 151 331 173Q367 149 389 180M680 180Q742 152 774 166Q814 118 860 150V183" fill="#1f6965"/>
-<path d="M0 82Q124 151 158 92C189 26 93 37 128 83Q158 116 234 55" fill="none" stroke="#558cec" stroke-width="2" stroke-dasharray="6 6"/>
-<path d="M200 40L308 13L252 83L243 57Z" fill="#447df6"/><path d="M243 57L308 13L238 50L200 40L307 13L252 83Z" fill="white"/><path d="M238 50L234 72L308 13" fill="#92b6fb"/>
+<path class="trail" d="M0 82Q124 151 158 92C189 26 93 37 128 83Q158 116 234 55" fill="none" stroke="#558cec" stroke-width="2" stroke-dasharray="6 6"/>
+<g class="plane"><path d="M200 40L308 13L252 83L243 57Z" fill="#447df6"/><path d="M243 57L308 13L238 50L200 40L307 13L252 83Z" fill="white"/><path d="M238 50L234 72L308 13" fill="#92b6fb"/>
+</g>
 <path d="M425 31l8 4 6-9M605 58l8 4 8-8M593 32l6 3 5-5" fill="none" stroke="#315994" stroke-width="2.5" stroke-linecap="round"/>
 </svg>

@@ -1,39 +1,52 @@
 <template>
-<div class="preview board">
-  <div class="page">
-    <header>
-      <div class="logo"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 12h28l3 24H3Z" fill="currentColor"/><path d="M12 14Q12-6 24 4Q28 7 28 14" stroke="currentColor" fill="none" stroke-width="3"/><path d="M12 21q8 14 16 0" fill="none" stroke="var(--paper)" stroke-width="3"/></svg>拾集</div>
-      <span>校园二手布告栏</span>
+<div class="preview board" @click="menu=false" @keydown.esc="menu=false">
+  <header>
+    <div class="page mast">
+      <button class="logo" aria-label="拾集首页" @click="home"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 12h28l3 24H3Z" fill="currentColor"/><path d="M12 14Q12-6 24 4Q28 7 28 14" stroke="currentColor" fill="none" stroke-width="3"/><path d="M12 21q8 14 16 0" fill="none" stroke="var(--paper)" stroke-width="3"/></svg>拾集</button>
+      <span class="campus"><i class="el-icon-location-outline"></i> 三峡大学</span>
+      <form class="search" role="search" @submit.prevent="search">
+        <i class="el-icon-search"></i>
+        <input aria-label="搜索商品" v-model="filters.keyword" placeholder="搜教材、耳机、自行车…" type="search" @search="!filters.keyword&&search()">
+        <button class="primary">搜索</button>
+      </form>
       <div class="right">
-        <button v-if="me.role==='ADMIN'" class="publish" @click="open('inspection')">商品巡查</button>
-        <button v-else @click="publish" class="publish">＋ 发布闲置</button>
-        <button class="user" @click="open('account')">
-          <img v-if="me.avatarUrl" :src="me.avatarUrl" alt=""><i v-else aria-hidden="true" class="el-icon-user"></i>
-          <span>{{me.loggedIn?me.nickname:'登录 / 注册'}}</span>
+        <button v-if="me.role==='ADMIN'" @click="open('admin')" class="head-action workspace">管理工作台</button>
+        <button v-if="me.loggedIn" class="head-action" @click="open('inbox')" aria-label="消息">
+          <i class="el-icon-bell"></i><span>消息</span><b v-if="unread">{{unread>99?'99+':unread}}</b>
         </button>
+        <button v-if="me.role==='ADMIN'" class="publish" @click="open('inspection')">商品巡查</button>
+        <button v-else @click="publish" class="publish"><i class="el-icon-plus"></i> 发布闲置</button>
+        <div class="account-menu" @keydown.esc.stop="menu=false;$refs.userButton.focus()" @click.stop @focusout="leaveMenu">
+          <button ref="userButton" class="user" :aria-label="me.loggedIn?me.nickname+' 的个人中心':'登录 / 注册'" :aria-expanded="String(menu)" @click="me.role==='USER'?menu=!menu:open('account')">
+            <img v-if="me.avatarUrl" :src="me.avatarUrl" alt=""><i v-else aria-hidden="true" class="el-icon-user"></i>
+            <span>{{me.loggedIn?me.nickname:'登录 / 注册'}}</span>
+            <i v-if="me.role==='USER'" class="el-icon-arrow-down"></i>
+          </button>
+          <nav class="popover" v-if="menu" @click="menu=false">
+            <button @click="open('account')"><i class="el-icon-setting"></i>个人中心</button>
+            <button @click="profile(me.id)"><i class="el-icon-user"></i>个人主页</button>
+            <button @click="orderId=null;open('orders')"><i class="el-icon-tickets"></i>我的订单</button>
+            <button v-for="(name,key) in pages" :key="key" @click="go(key)"><i :class="pageIcons[key]"></i>{{name}}</button>
+            <button @click="target=null;open('cases')"><i class="el-icon-document-checked"></i>我的审核</button>
+          </nav>
+        </div>
       </div>
-    </header>
-    <section class="intro">
-      <svg class="plane" viewBox="0 0 170 85" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M4 75Q62 79 61 49Q58 32 43 48Q32 72 96 48" stroke-dasharray="6 7"/>
-        <path d="M80 26L160 6L125 65L112 40L100 54L101 36Z" fill="#fffdf6"/><path d="M101 36L160 6L112 40L100 54Z" fill="#9fc4ff"/>
-      </svg>
-      <h1>同学，来逛摊！</h1>
-      <svg class="smile" viewBox="0 0 110 95" aria-hidden="true">
-        <g stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="51" cy="50" r="36" fill="#ffdb50"/><path d="M39 38v8m23-8v8M31 55q21 34 40 0M88 20l9-9M94 30l12-3M78 13l2-10" fill="none"/></g>
-      </svg>
-    </section>
+    </div>
+  </header>
+  <div class="page">
     <main>
-      <nav v-if="me.loggedIn" class="tabs">
-        <button v-if="me.role==='ADMIN'" @click="open('admin')">管理工作台</button>
-        <template v-else>
-        <button v-for="(name,key) in pages" :key="key" :aria-pressed="scope===key" @click="go(key)">{{name}}</button>
-        <button @click="orderId=null;open('orders')">我的订单</button>
-        <button @click="target=null;open('cases')">我的审核</button>
-        <button @click="profile(me.id)">个人主页</button>
-        </template>
-        <button @click="open('inbox')"><i class="el-icon-bell"></i> 消息 <b class="dot" v-if="unread">{{unread}}</b></button>
-      </nav>
+      <section class="intro" v-if="scope==='market'&&channel">
+        <div class="greeting">
+          <div class="headline">
+            <h1>同学，来逛摊！</h1>
+            <svg class="smile" viewBox="0 0 110 95" aria-hidden="true">
+              <g stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="51" cy="50" r="36" fill="#ffdb50"/><path d="M39 38v8m23-8v8M31 55q21 34 40 0M88 20l9-9M94 30l12-3M78 13l2-10" fill="none"/></g>
+            </svg>
+          </div>
+          <p>校园二手布告栏 <span>·</span> 校内面交</p>
+        </div>
+        <img src="/campus.svg" alt="">
+      </section>
       <section v-if="scope==='seller' && seller" class="storefront">
         <button class="link" @click="go('market')">‹ 返回集市</button>
         <div class="identity">
@@ -45,51 +58,78 @@
         <div class="scores"><span v-for="(name,key) in scores" :key="key">{{name}} · {{seller.credit[key].count?seller.credit[key].average+' 分（'+seller.credit[key].count+'）':'暂无评价'}}</span></div>
         <button class="link" @click="open('reviews')">查看历史评价</button>
       </section>
+
+      <nav v-if="me.role==='USER'" class="shortcuts" aria-label="我的集市">
+        <button v-for="(name,key) in pages" :key="key" :aria-pressed="scope===key" @click="go(key)"><i :class="pageIcons[key]"></i>{{name}}</button>
+        <button @click="orderId=null;open('orders')"><i class="el-icon-tickets"></i>我的订单</button>
+      </nav>
       <template v-if="scope==='market'">
-        <form class="search" @submit.prevent="search">
-          <i class="el-icon-search"></i>
-          <input aria-label="搜索商品" v-model.trim="filters.keyword" placeholder="搜教材、耳机、自行车…" type="search">
-          <button type="button" @click="advanced=!advanced" :aria-expanded="String(advanced)">筛选 <i class="el-icon-arrow-down"></i></button>
-          <button class="primary">搜索</button>
-        </form>
-        <form v-if="advanced" class="criteria" @submit.prevent="search">
-          <select v-model="filters.categoryId" aria-label="分类"><option value="">全部分类</option><option v-for="c in categories" :key="c.id" :value="c.id">{{c.name}}</option></select>
-          <select v-model="filters.conditionCode" aria-label="成色"><option value="">全部成色</option><option v-for="c in conditions" :key="c">{{c}}</option></select>
-          <input type="number" min="0" step=".01" v-model="filters.minPrice" placeholder="最低价" aria-label="最低价">
-          <input type="number" min="0" step=".01" v-model="filters.maxPrice" placeholder="最高价" aria-label="最高价">
+        <div class="toolbar">
+          <nav class="channels" aria-label="商品排序">
+            <button v-for="(label,k) in channels" :key="k" :aria-pressed="channel===k" @click="switchChannel(k)">
+              <i :class="channelIcons[k]"></i>{{label}}
+            </button>
+          </nav>
+          <div class="filters" aria-label="按场景浏览">
+            <button v-for="(label,i) in labels" :key="label" :aria-pressed="group===i" @click="group=i;search()">{{label}}</button>
+          </div>
+          <button class="filter-btn" @click="advanced=!advanced" :aria-expanded="String(advanced)">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7h6m5 0h7M3 17h11m5 0h2"/><circle cx="11" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/></svg>筛选
+          </button>
+        </div>
+        <form v-if="advanced" class="criteria" @submit.prevent="search" @keydown.esc="advanced=false">
+          <label>商品分类<select v-model="filters.categoryId"><option value="">全部分类</option><option v-for="c in categories" :key="c.id" :value="c.id">{{c.name}}</option></select></label>
+          <label>成色<select v-model="filters.conditionCode"><option value="">全部成色</option><option v-for="c in conditions" :key="c">{{c}}</option></select></label>
+          <label>最低价（元）<input type="number" min="0" step=".01" v-model="filters.minPrice" placeholder="不限"></label>
+          <label>最高价（元）<input type="number" min="0" step=".01" v-model="filters.maxPrice" placeholder="不限"></label>
           <button class="link" type="button" @click="reset">清空筛选</button>
-          <button class="primary">应用</button>
+          <button class="primary">应用筛选</button>
+          <p role="alert" v-if="filterError">{{filterError}}</p>
         </form>
-        <nav class="tabs" aria-label="商品排序">
-          <button v-for="(label,k) in channels" :key="k" :aria-pressed="channel===k" @click="switchChannel(k)">{{label}}</button>
-        </nav>
-        <div class="filters" aria-label="按场景浏览">
-          <button v-for="(label,i) in labels" :key="label" :aria-pressed="group===i" @click="group=i;search()">{{label}}</button>
+        <div class="results" v-if="!channel">
+          <button class="link" @click="reset">‹ 返回集市</button>
+          <b>{{summary}}</b><span v-if="!loading&&!error">{{total}} 件商品</span>
         </div>
       </template>
       <div class="empty" v-if="error" role="alert">{{error}} <button class="link" @click="init">重新加载</button></div>
-      <p class="empty" v-else-if="loading">正在逛摊…</p>
-      <div class="empty" v-else-if="!items.length">{{channel==='PERSONAL'&&scope==='market'?'暂无可推荐商品。':'这里还没有商品。'}}<button class="link" @click="reset">回到全部摊位</button></div>
-      <div v-else class="goods">
-        <button class="listing" ref="cards" v-for="(item,index) in items" :data-position="index+1" :key="item.id" @click="show(item)">
-          <photo :item="item"/>
-          <div class="caption">
-            <h3>{{item.title||'商品暂不可用'}}</h3>
-            <div class="location"><i class="el-icon-location-outline"></i> {{item.area||'已隐藏'}}</div>
-          </div>
-          <small class="history-time" v-if="item.heat!=null">近 7 天热度 · {{item.heat}}</small>
-          <small class="history-time" v-if="item.viewedAt">浏览于 {{time(item.viewedAt)}}</small>
-          <strong v-if="item.price">¥{{money(item.price)}}</strong>
-          <span class="sticker" v-if="item.availability!=='AVAILABLE'">{{status(item)}}</span>
-        </button>
+      <div v-else-if="loading&&!items.length" class="goods" role="status" aria-label="加载商品中">
+        <div class="placeholder" v-for="n in 8" :key="n"></div>
       </div>
-      <nav v-if="total>12" class="tabs">
-        <button :disabled="page===1" @click="load(page-1)">上一页</button>{{page}} / {{Math.ceil(total/12)}}
-        <button :disabled="page*12>=total" @click="load(page+1)">下一页</button>
+      <div class="empty" v-else-if="!items.length"><i class="el-icon-box"></i>
+        {{emptyText}}<button class="link" @click="reset">回到全部摊位</button>
+      </div>
+      <div v-else class="goods" :class="{pending:loading}" :aria-busy="String(loading)" :key="renderKey">
+        <article class="listing" ref="cards" v-for="(item,index) in items" :data-position="index+1" :key="item.id" :style="{'--i':Math.min(index,7)}">
+          <button class="item-link" @click="show(item)" :disabled="loading">
+            <photo :item="item"/>
+            <div class="caption">
+              <h3 :title="item.title">{{item.title||'商品暂不可用'}}</h3>
+              <div class="price-row">
+                <strong v-if="item.price"><span>¥</span>{{money(item.price)}}</strong>
+                <span class="location"><i class="el-icon-location-outline"></i>{{item.area||'已隐藏'}}</span>
+              </div>
+              <small v-if="item.heat!=null">近 7 天热度 · {{item.heat}}</small>
+              <small v-if="item.viewedAt">浏览于 {{time(item.viewedAt)}}</small>
+            </div>
+            <span class="sticker" v-if="item.availability!=='AVAILABLE'">{{status(item)}}</span>
+            <span class="condition" v-else-if="item.conditionCode">{{item.conditionCode}}</span>
+          </button>
+          <button class="heart" v-if="scope!=='products'&&me.role!=='ADMIN'&&(item.title||item.favorited)"
+            :aria-pressed="String(!!item.favorited)" :aria-label="(item.favorited?'取消收藏':'收藏')+(item.title||'此商品')"
+            :disabled="busy||loading" @click="favorite(item)">
+            <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round">
+              <path d="M12 21C10 19 2 14 2 8.5A5.5 5.5 0 0 1 12 5.2 5.5 5.5 0 0 1 22 8.5C22 14 14 19 12 21Z"/>
+            </svg>
+          </button>
+        </article>
+      </div>
+      <nav v-if="total>12" class="tabs pager">
+        <button :disabled="page===1||loading" @click="turn(page-1)">上一页</button>{{page}} / {{Math.ceil(total/12)}}
+        <button :disabled="page*12>=total||loading" @click="turn(page+1)">下一页</button>
       </nav>
     </main>
   </div>
-  <dialog ref="panel" :class="{productDetail:panel==='detail'}" aria-label="拾集" @click.self="close" @close="onClose">
+  <dialog ref="panel" :class="{productDetail:panel==='detail',editor:panel==='edit'}" aria-label="拾集" @click.self="dismiss" @cancel.prevent="dismiss" @close="onClose">
     <admin-panel v-if="panel==='admin'" :me="me" @updated="load()"/>
     <inbox v-if="panel==='inbox'" @count="unread=$event" @jump="jump"/>
     <my-cases v-if="panel==='cases'" :target="target"/>
@@ -97,19 +137,24 @@
     <inspection v-if="panel==='inspection'" @updated="load()"/>
     <section v-if="panel==='hidden'">
       <h2>商品暂不可用</h2><p>重新上架后可在收藏中查看。</p>
-      <button class="link" :disabled="busy" @click="favorite">取消收藏</button>
+      <button class="link" :disabled="busy" @click="favorite(selected)">取消收藏</button>
       <p role="alert" v-if="actionError">{{actionError}}</p>
     </section>
     <orders @profile="profile" @revisit="revisit" v-if="panel==='orders'" :initial-id="orderId" @updated="load()"/>
     <account-panel v-if="panel==='account'" :key="me.id||'guest'" :me="me" @changed="changed"/>
-    <product-form v-if="panel==='edit'" :product="selected" :categories="categories" :conditions="conditions" @saved="saved"/>
-    <div v-if="panel==='detail' && selected">
-      <photo :item="{coverKey:selected.imageKeys[image]}"/>
-      <section>
+    <product-form ref="editor" v-if="panel==='edit'" :product="selected" :categories="categories" :conditions="conditions" @saved="saved"/>
+    <div class="detail-layout" v-if="panel==='detail' && selected">
+      <div class="gallery" @keydown.left.prevent="stepImage(-1)" @keydown.right.prevent="stepImage(1)" @touchstart.passive="touchX=$event.touches[0].clientX" @touchend.passive="swipe($event)">
+        <photo :key="image" :item="{coverKey:selected.imageKeys[image]}"/>
         <div v-if="selected.imageKeys.length>1" class="thumbs">
-          <button v-for="(key,i) in selected.imageKeys" :key="i" @click="image=i"><photo :item="{coverKey:key}"/></button>
+          <button class="arrow" aria-label="上一张图片" @click="stepImage(-1)"><i class="el-icon-arrow-left"></i></button>
+          <button v-for="(key,i) in selected.imageKeys" :key="i" ref="thumbnails" :aria-pressed="String(image===i)" :aria-label="'查看图片 '+(i+1)" @click="image=i"><photo :item="{coverKey:key}"/></button>
+          <button class="arrow" aria-label="下一张图片" @click="stepImage(1)"><i class="el-icon-arrow-right"></i></button>
         </div>
+      </div>
+      <section>
         <h2>{{selected.title}}</h2>
+        <div class="detail-price"><strong>¥{{money(selected.price)}}</strong><span>{{selected.conditionCode}}</span><small>{{selected.viewCount}} 次浏览</small></div>
         <button class="share" v-if="scope!=='products'" @click="share">复制商品链接</button>
         <small v-if="shared" role="status">{{shared}}</small>
         <button class="identity seller-link" @click="storefront(selected.seller)">
@@ -117,8 +162,7 @@
           <span v-else class="face">{{selected.sellerName.slice(0,1)}}</span>
           <b>{{selected.sellerName}}</b><small v-if="selected.seller.verified">校园已认证</small><span>›</span>
         </button>
-        <p class="meta">{{selected.viewCount}} 次浏览</p>
-        <strong>¥{{money(selected.price)}}</strong>　{{selected.conditionCode}} · {{selected.area}}
+        <p class="meta"><i class="el-icon-location-outline"></i> {{selected.area}}</p>
         <p class="desc">{{selected.description}}</p>
         <p v-if="selected.edition">版次 · {{selected.edition}}</p>
         <p v-if="selected.model">型号 · {{selected.model}}</p>
@@ -128,8 +172,8 @@
         <p v-if="selected.auditReason">审核意见 · {{selected.auditReason}}</p>
         <button class="link" v-if="me.tradeRestricted" @click="target={targetType:'PENALTY'};open('cases')">交易受限，查看处罚与申诉</button>
         <label class="slot" v-for="s in selected.slots" :key="s.id">
-          <input v-if="canBook" type="radio" name="slot" v-model="slot" :value="s.id" @change="requestNo=''">
-          {{s.place}}<br>{{time(s.startAt)}} 至 {{time(s.endAt)}}
+          <input v-if="canBook" type="radio" name="slot" v-model="slot" :value="s.id" @change="requestNo='';actionError=''">
+          <span>{{s.place}}<br>{{time(s.startAt)}} 至 {{s.startAt.slice(0,10)===s.endAt.slice(0,10)?s.endAt.slice(11,16):time(s.endAt)}}</span>
         </label>
         <div v-if="scope==='products' && selected.tradeStatus==='FREE' && selected.auditStatus==='BLOCKED'">
           <p>请按审核意见修改商品并保存，再提交复核。</p>
@@ -142,15 +186,15 @@
         </div>
         <div class="detail-actions" v-else-if="scope!=='products' && me.role!=='ADMIN'">
           <button v-if="canBook" class="primary" :disabled="busy" @click="book">{{!me.loggedIn?'登录后预约':!me.verified?'认证后预约':'立即预约'}}</button>
-          <button class="link" :disabled="busy" @click="favorite">{{selected.favorited?'取消收藏':'收藏商品'}}</button>
+          <button class="link" :disabled="busy" @click="favorite(selected)">{{selected.favorited?'取消收藏':'收藏商品'}}</button>
         </div>
         <report-form v-if="me.role==='USER'&&selected.sellerId!==me.id" :product-id="selected.id"/>
         <p v-if="actionError" role="alert">{{actionError}}</p>
       </section>
     </div>
-    <button class="close" aria-label="关闭" @click="close">×</button>
+    <button class="close" aria-label="关闭" @click="dismiss">×</button>
   </dialog>
-  <div class="notice" v-if="notice" role="status">{{notice}}</div>
+  <transition name="toast"><div class="notice" v-if="notice" role="status">{{notice}}</div></transition>
 </div>
 </template>
 
@@ -175,9 +219,22 @@ const uniqueId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.to
 export default {
   components:{AdminPanel,Inbox,MyCases,Reviews,ReportForm,Photo,AccountPanel,ProductForm,Orders,Inspection},
   computed:{
+    summary(){
+      const q=this.query
+      return [q.keyword&&'“'+q.keyword+'”',this.categories.find(c=>c.id===q.categoryId)?.name,q.conditionCode,
+        q.minPrice&&'¥'+q.minPrice+' 起',q.maxPrice&&'最高 ¥'+q.maxPrice].filter(Boolean).join(' · ')
+    },
+    emptyText(){
+      if(this.scope==='market'&&!this.channel)return '没有找到符合条件的商品，试试减少筛选条件。'
+      if(this.scope==='market'&&this.channel==='PERSONAL')return '暂无可推荐商品。'
+      return ({history:'还没有浏览记录。',favorites:'还没有收藏，点击商品上的爱心即可收藏。',products:'还没有发布闲置。'})[this.scope]||'这里还没有商品。'
+    },
     canBook(){return this.selected && this.selected.sellerId!==this.me.id && this.selected.availability==='AVAILABLE' && this.me.role!=='ADMIN' && !this.me.tradeRestricted && (!this.me.verified || this.selected.allowedActions.includes('BOOK'))}
   },
   data:()=>({
+    menu:false,filterError:'',renderKey:0,touchX:0,
+    pageIcons:{market:'el-icon-shop',favorites:'el-icon-star-off',history:'el-icon-time',products:'el-icon-s-goods'},
+    channelIcons:{PERSONAL:'el-icon-magic-stick',LATEST:'el-icon-time',HOT:'el-icon-sunny'},
     unread:0,target:null,channel:'PERSONAL',channels:{PERSONAL:'为你推荐',LATEST:'最新发布',HOT:'热门好物'},
     shared:'',seller:null,scores:{overall:'综合信用',buyer:'买家信用',seller:'卖家信用'},
     labels:['全部摊位','自习室','宿舍里','去户外','兴趣角'],
@@ -194,6 +251,20 @@ export default {
     this.init();window.addEventListener('session-lost',this.sessionLost)},
   beforeDestroy(){clearInterval(this.pollTimer);document.removeEventListener('visibilitychange',this.poll);window.removeEventListener('session-lost',this.sessionLost);this.observer?.disconnect();clearTimeout(this.timer)},
   methods:{
+    leaveMenu(e){
+      if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))this.menu=false
+    },
+    stepImage(delta){
+      const count=this.selected.imageKeys.length
+      this.image=(this.image+delta+count)%count
+      this.$refs.thumbnails?.[this.image]?.scrollIntoView({block:'nearest',inline:'nearest'})
+    },
+    swipe(e){
+      const dx=e.changedTouches[0].clientX-this.touchX
+      if(Math.abs(dx)>50)this.stepImage(-Math.sign(dx))
+    },
+    home(){this.group=0;this.switchChannel('PERSONAL');window.scrollTo(0,0)},
+    async turn(n){await this.load(n);document.querySelector('main').scrollIntoView({block:'start'})},
     async poll(){
       const id=this.me.id
       if(!id||document.hidden)return
@@ -227,6 +298,7 @@ export default {
     money(value){return String(value).replace(/\.00$/,'')},
     time(value){return value.slice(0,16).replace('T',' ')},
     status(item){
+      if(!item.title)return '暂不可用'
       if(item.availability==='UNAVAILABLE')return '暂不可预约'
       if(item.auditStatus==='PENDING')return '等待复核'
       if(item.auditStatus==='BLOCKED')return '违规下架'
@@ -235,7 +307,21 @@ export default {
       return item.availability==='NO_SLOTS'?'暂无可约时间':'暂停预约'
     },
     tell(msg){this.notice=msg;clearTimeout(this.timer);this.timer=setTimeout(()=>this.notice='',3000)},
-    open(panel){this.panel=panel;this.actionError='';this.$refs.panel.showModal();this.$refs.panel.scrollTop=0},
+    open(panel){
+      this.menu=false;this.panel=panel;this.actionError=''
+      const dialog=this.$refs.panel
+      if(!dialog.open)dialog.showModal()
+      this.$nextTick(()=>{
+        dialog.scrollTop=0
+        dialog.querySelector('section')?.scrollTo(0,0)
+        const preferred=panel==='account'||panel==='edit'?'input:not([type=file])':'.close'
+        dialog.querySelector(preferred)?.focus({preventScroll:true})
+      })
+    },
+    dismiss(){
+      if(this.panel==='edit' && !this.$refs.editor?.canLeave())return
+      this.close()
+    },
     close(){this.$refs.panel.close()},
     onClose(){if(!this.$refs.panel.open){this.panel='';this.selected=null}},
     async share(){
@@ -269,17 +355,31 @@ export default {
       }catch(e){this.error=e.message}
     },
     changed(me,msg){
+      if(this.me.id!==me.id){this.items=[];this.seller=null;this.orderId=null;this.target=null}
       this.me=me
       if(me.loggedIn && this.selected){
         if(!me.verified && me.role!=='ADMIN'){this.$nextTick(()=>this.open('account'));return}
-        this.show(this.selected)
+        this.load(1);this.show(this.selected)
       }else{this.close();this.go('market')}
       this.tell(msg)
     },
-    go(scope){this.scope=scope;this.load(1)},
+    go(scope){if(scope!==this.scope)this.items=[];this.scope=scope;this.advanced=false;this.load(1);window.scrollTo(0,0)},
     switchChannel(k){this.channel=k;this.filters=defaults();this.search()},
     reset(){this.channel='LATEST';this.filters=defaults();this.group=0;this.scope='market';this.search()},
-    search(){if(Object.values(this.filters).some(v=>v!==''))this.channel='';else if(!this.channel)this.channel='LATEST';this.query={...this.filters,scene:this.group};this.load(1)},
+    search(){
+      const {minPrice,maxPrice}=this.filters
+      if(minPrice!==''&&maxPrice!==''&&Number(minPrice)>Number(maxPrice)){
+        this.filterError='最高价不能低于最低价';this.advanced=true;this.scope='market';return
+      }
+      if(this.scope!=='market')this.items=[]
+      this.filterError='';this.advanced=false;this.scope='market'
+      this.filters.keyword=this.filters.keyword.trim()
+      if(Object.values(this.filters).some(v=>v!==''))this.channel=''
+      else if(!this.channel)this.channel='LATEST'
+      this.query={...this.filters,scene:this.group}
+      this.load(1)
+      window.scrollTo(0,0)
+    },
     trackVisible(seq){
       if(seq!==this.sequence || !window.IntersectionObserver)return
       const batchNo=uniqueId()
@@ -313,7 +413,8 @@ export default {
         const result=await api((feed?'/feed':market?'/products':'/me/'+this.scope)+'?'+params)
         if(seq!==this.sequence)return
         if(page>1&&!result.items.length)return this.load(page-1)
-        this.items=result.items
+        this.items=result.items.map(item=>({...item,favorited:!!Number(item.favorited)}))
+        this.renderKey++
         this.total=result.total
         this.page=page
         if(market)this.$nextTick(()=>this.trackVisible(seq))
@@ -362,7 +463,11 @@ export default {
     async book(){
       if(!this.me.verified){this.open('account');return}
       if(this.me.tradeRestricted){this.actionError='当前账号限制交易';return}
-      if(!this.slot){this.actionError='请先选择面交时段';return}
+      if(!this.slot){
+        this.actionError='请先选择面交时段'
+        this.$refs.panel.querySelector('.slot input')?.focus()
+        return
+      }
       if(!this.requestNo)this.requestNo=uniqueId()
       this.busy=true
       try{
@@ -377,15 +482,21 @@ export default {
         }else this.actionError=e.message
       }finally{this.busy=false}
     },
-    async favorite(){
+    async favorite(p){
+      if(this.busy)return
       if(!this.me.loggedIn){this.open('account');return}
       this.busy=true
-      const p=this.selected
+      const id=this.me.id
       try{
-        p.favorited=(await api('/me/favorites/'+p.id,p.favorited?'DELETE':'PUT')).favorited
+        const {favorited}=await api('/me/favorites/'+p.id,p.favorited?'DELETE':'PUT')
+        if(id!==this.me.id)return
+        p.favorited=favorited
+        const card=this.items.find(i=>i.id===p.id)
+        if(card)card.favorited=favorited
         if(this.panel==='hidden')this.close()
+        if(!this.$refs.panel.open)this.tell(favorited?'已加入我的收藏':'已取消收藏')
         if(this.scope==='favorites')this.load()
-      }catch(e){this.actionError=e.message}
+      }catch(e){if(this.panel)this.actionError=e.message;else this.tell(e.message)}
       finally{this.busy=false}
     },
     publish(){

@@ -89,7 +89,8 @@
         ),
         </if>
         candidates AS (
-            SELECT CAST(p.id AS CHAR) id,p.id sortId,p.category_id categoryId,p.title,p.area,
+            SELECT CAST(p.id AS CHAR) id,p.id sortId,p.category_id categoryId,p.title,p.area,p.condition_code conditionCode,
+                EXISTS(SELECT 1 FROM favorite mine WHERE mine.user_id=#{uid} AND mine.active_product_id=p.id) favorited,
                 CAST(p.price AS CHAR) price,p.published_at publishedAt,COUNT(*) OVER() total,
                 (SELECT file_key FROM product_image i WHERE i.product_id=p.id ORDER BY sort_no LIMIT 1) coverKey,
                 IF(<include refid="sellerRestricted"/>,'UNAVAILABLE',IF(EXISTS(SELECT 1 FROM meetup_slot s WHERE s.product_id=p.id AND s.removed_at IS NULL AND s.start_at>NOW(3)),

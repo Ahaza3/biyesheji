@@ -12,8 +12,15 @@
       </div>
       <p v-if="!busy && !items.length">暂无匹配的订单</p>
       <button v-for="o in items" :key="o.orderId" class="order-row" @click="select(o.orderId)">
-        <small>{{o.myRole==='BUYER'?'买入':'卖出'}} · {{state[o.status]}}</small>
-        <b>{{o.snapshot.title}}</b>　¥{{o.agreedPrice}}<br>{{time(o.startAt)}} · {{o.snapshot.place}}
+        <div class="order-summary">
+          <photo :item="{coverKey:o.snapshot.images[0]}" :order-id="o.orderId"/>
+          <div>
+            <small>{{o.myRole==='BUYER'?'买入':'卖出'}} · <span :class="o.status">{{state[o.status]}}</span></small>
+            <b>{{o.snapshot.title}}</b>
+            <strong>¥{{o.agreedPrice}}</strong>
+          </div>
+        </div>
+        <span class="meta"><i class="el-icon-time"></i> {{time(o.startAt)}} · {{o.snapshot.place}}</span>
       </button>
       <button v-if="page>1" class="link" @click="list(page-1)">上一页</button>
       <button v-if="page*10<total" class="link" @click="list(page+1)">下一页</button>
@@ -119,6 +126,7 @@ export default {
     list(page){
       if(this.busy)return
       clearInterval(this.timer)
+      this.$el?.closest('dialog')?.scrollTo(0,0)
       this.order=null;this.mode='';this.body='';this.reason='';this.messages=[];this.sellerAction=''
       this.run(async()=>{
         const query=new URLSearchParams({page})
@@ -131,6 +139,7 @@ export default {
     select(id){
       this.run(async()=>{
         this.order=await api('/orders/'+id)
+        this.$el?.closest('dialog')?.scrollTo(0,0)
         if(this._isDestroyed)return
         this.timer=setInterval(()=>{if(!document.hidden&&!this.busy&&!this.error)this.run(()=>this.refresh(id))},6000)
         await this.refresh(id)

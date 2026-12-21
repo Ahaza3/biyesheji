@@ -18,7 +18,12 @@
         <label>故障说明<input v-model="draft.faultText"></label>
       </template>
       <label>描述<textarea v-model.trim="draft.description" required maxlength="10000"></textarea></label>
-      <label>商品图片 · 首张为封面<input type="file" multiple accept="image/png,image/jpeg" @change="add" :disabled="busy"></label>
+      <label class="upload-area" :class="{dragging}" @dragover.prevent="dragging=true" @dragleave="dragging=false" @drop.prevent="drop">
+        <i class="el-icon-picture-outline"></i>
+        {{busy?'正在处理…':'点击或拖入商品图片'}}
+        <small>首张为封面 · JPG / PNG · 每张不超过 5 MB</small>
+        <input aria-label="商品图片" type="file" multiple accept="image/png,image/jpeg" @change="add" :disabled="busy">
+      </label>
       <div class="thumbs"><div v-for="(key,i) in draft.imageKeys" :key="i">
         <photo :item="{coverKey:key}"/><button v-if="i" type="button" @click="draft.imageKeys.unshift(...draft.imageKeys.splice(i,1))">设为封面</button><button type="button" @click="draft.imageKeys.splice(i,1)">移除</button>
       </div></div>
@@ -30,8 +35,11 @@
       </div>
       <button type="button" class="link" @click="draft.slots.push({place:draft.area,startAt:'',endAt:''})">＋ 添加面交时段</button>
       <small v-if="!draft.slots.length">未设置时段，暂不可预约。</small>
-      <p v-if="error" role="alert">{{error}}</p>
-      <button class="primary" :disabled="busy">{{draft.id?'保存修改':'确认发布'}}</button>
+      <div class="save-row">
+        <span v-if="error" role="alert">{{error}}</span>
+        <small v-else>{{draft.imageKeys.length}} 张图片 · {{draft.slots.length}} 个面交时段</small>
+        <button class="primary" :disabled="busy">{{draft.id?'保存修改':'确认发布'}}</button>
+      </div>
     </form>
   </section>
 </template>
@@ -42,14 +50,26 @@ export default {
   components:{Photo},props:['product','categories','conditions'],
   data(){return {draft:this.product?JSON.parse(JSON.stringify(this.product)):{
     title:'',price:'',categoryId:'',conditionCode:'9成新',area:'',description:'',imageKeys:[],slots:[]
-  },busy:false,error:''}},
+  },busy:false,dragging:false,error:''}},
+  created(){this.initial=JSON.stringify(this.draft)},
   methods:{
+    canLeave(){
+      return !this.busy&&(JSON.stringify(this.draft)===this.initial||window.confirm('尚未保存商品，确定放弃修改吗？'))
+    },
+    drop(e){
+      this.dragging=false
+      if(!this.busy)this.addFiles(e.dataTransfer.files)
+    },
     async add(e){
+      await this.addFiles(e.target.files)
+      e.target.value=''
+    },
+    async addFiles(files){
       this.busy=true
       this.error=''
-      try{for(const file of e.target.files)this.draft.imageKeys.push(await upload(file,'PRODUCT'))}
+      try{for(const file of files)this.draft.imageKeys.push(await upload(file,'PRODUCT'))}
       catch(err){this.error=err.message}
-      finally{this.busy=false;e.target.value=''}
+      finally{this.busy=false}
     },
     async save(){
       if(!this.draft.imageKeys.length){this.error='请至少上传一张图片';return}
