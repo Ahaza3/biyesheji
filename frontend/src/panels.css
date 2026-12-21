@@ -1,0 +1,74 @@
+/* 沿用集市的纸色、蓝墨与黄色标记。 */
+.counter{float:right;color:var(--muted);font-size:13px;font-weight:400}
+.panel-actions,.slot-tools,.profile-identity,.date-range{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.panel-actions .link,.slot-tools .link{padding-inline:2px;min-height:44px}
+.profile-identity{justify-content:flex-start;flex-wrap:nowrap;gap:18px;padding:14px 0 18px;border-bottom:1px dashed #c3ccd7}
+.profile-identity small,.profile-edit small{font-size:13px;font-weight:400;margin-top:5px}
+.profile-identity small{margin-bottom:0}
+.restricted{color:var(--red)}
+.profile-identity .portrait{position:relative;flex:none;cursor:pointer;margin:0}
+.portrait img,.portrait b{display:grid;place-items:center;width:68px;height:68px;object-fit:cover;border-radius:50%;background:var(--yellow);font-size:26px}
+.portrait i{position:absolute;bottom:0;right:-2px;font-size:16px;border-radius:50%;border:2px solid var(--paper);padding:5px;background:var(--blue);color:white}
+.portrait input{position:absolute;inset:0;height:100%;margin:0;opacity:0;cursor:pointer}
+.portrait:focus-within{outline:2px solid var(--blue);outline-offset:4px;border-radius:50%}
+
+dialog.editor{width:min(94vw,920px)}
+.publish-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:32px}
+.editor h3 i{color:var(--blue);margin-right:3px}
+.editor .upload-area{display:grid;min-height:140px;align-content:center;justify-items:center;text-align:center}
+.upload-area input{height:100%;margin:0}
+.editor .thumbs{align-items:flex-start;gap:10px}
+.cover-tag,.case-state{font-size:13px;font-weight:600;border-radius:6px;padding:2px 8px;background:#ffed9d;color:var(--ink)}
+.cover-tag{position:absolute;z-index:1;top:4px;left:4px}
+.meeting-heading,.decision{padding-top:16px;border-top:1px dashed #c3ccd7}
+.meeting-heading{margin-top:10px}
+.meetup-row{display:grid;grid-template-columns:minmax(130px,1fr) repeat(2,minmax(230px,1fr)) auto;gap:12px;align-items:end;animation:enter .18s ease-out}
+.meetup-row label{margin:0;min-width:0}
+.meetup-row .link{color:var(--red);padding-inline:4px}
+.slot-tools{justify-content:flex-start;gap:0 18px;margin:6px 0 12px}
+.editor .save-row{z-index:2}
+.editor .save-row [role=alert]{font-size:14px}
+dialog:has(.admin-panel){width:min(94vw,760px)}
+.admin-panel .admin-tabs{grid-template-columns:repeat(6,1fr);margin-bottom:20px}
+.admin-panel .date-range{align-items:flex-end;margin:22px 0}
+.date-range .pair{flex:auto}
+.admin-panel .metrics{gap:12px;margin:12px 0}
+.admin-panel .metrics button:hover:not(:disabled){background:#f1f6ff;border-color:#9cb5e8}
+.metrics i,.case-state{float:right}
+.metrics i{margin-top:5px}
+.admin-panel .panel-actions select{width:auto;min-width:140px;margin:0}
+.admin-panel .order-row{animation:enter .18s ease-out}
+.handover{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0;padding:14px;background:#eef4fe;border-radius:10px;font-size:14px}
+.handover div{flex:1 1 210px;display:flex;gap:12px}
+.handover b{color:var(--blue)}
+.admin-panel [role=status],.orders .case [role=status]{font-size:14px;color:#155947}
+.evidence-list{list-style:none;margin:0;padding:0}
+.evidence-list li{border-left:3px solid var(--yellow);margin:12px 0;padding:0 14px;overflow-wrap:anywhere}
+.evidence-list small,.case-messages small{display:flex;gap:4px 12px;flex-wrap:wrap;margin:0;font-weight:400;font-size:13px}
+.evidence-list b{color:var(--blue)}
+.evidence-list p{margin:5px 0}
+.proof-images{display:flex;gap:10px;flex-wrap:wrap}
+.proof-images img{display:block;width:88px;height:88px;border-radius:8px;object-fit:cover;margin-top:6px}
+.case-messages{margin:10px 0}
+.case-messages summary{min-height:44px}
+@media(max-width:840px){
+  .publish-grid{grid-template-columns:1fr;gap:10px}
+  .meetup-row{grid-template-columns:1fr 1fr}
+  .meetup-row label:first-child{grid-column:1/-1}
+  .meetup-row .link{justify-self:start}
+}
+@media(max-width:600px){
+  dialog.editor,dialog:has(.admin-panel){height:100dvh;width:100%;max-width:none;max-height:none;margin:0;border-radius:0}
+  dialog.editor .close,dialog:has(.admin-panel) .close{position:fixed}
+  .admin-panel .admin-tabs{grid-template-columns:repeat(3,1fr);font-size:14px}
+  .admin-panel .date-range{gap:0}
+  .date-range .pair{width:100%}
+  .admin-panel .metrics button{padding:12px;font-size:13px}
+  .admin-panel .metrics b{font-size:19px}
+  .handover div{justify-content:space-between}
+  .editor .pair label:first-child{flex-basis:100%}
+  .meetup-row{grid-template-columns:minmax(0,1fr);gap:8px}
+  .meetup-row input{min-height:44px}
+  .editor .save-row .primary{padding-inline:14px}
+  .editor .upload-area{min-height:112px}
+}

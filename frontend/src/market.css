@@ -1,5 +1,4 @@
-.tabs,.pair,.thumbs,.avatar{display:flex;align-items:center;gap:12px}
-.avatar img{width:32px;height:32px;border-radius:50%;object-fit:cover}
+.tabs,.pair,.thumbs{display:flex;align-items:center;gap:12px}
 .tabs{justify-content:center;gap:20px;margin:20px auto;font-weight:bold;flex-wrap:wrap}
 .tabs button{min-height:38px}
 .tabs [aria-pressed=true]{color:var(--blue);box-shadow:0 3px var(--yellow)}
@@ -35,9 +34,6 @@ dialog form+form{border-top:2px dashed #c3c6cc;padding-top:16px}
 dialog label,dialog small{display:block;font-size:14px;font-weight:600;margin:12px 0}
 dialog input,dialog textarea,dialog select,.criteria input,.criteria select{width:100%;min-width:0;display:block;font:inherit;padding:10px;background:white;border:1px solid #abb5c7;border-radius:8px;color:inherit;margin-top:4px}
 .pair label{margin:0;flex:1;min-width:0}
-.avatar{display:flex;cursor:pointer}
-.avatar input{width:1px;height:1px;opacity:0;padding:0}
-.avatar span{font-size:23px;background:#ffdc55;text-align:center}
 .link{padding:10px;color:var(--blue);font-weight:bold;font-size:14px}
 .tabs{flex-wrap:wrap}
 .slot input[type=radio]{display:inline;width:auto;accent-color:var(--blue)}
@@ -51,8 +47,6 @@ button:disabled{opacity:.55;cursor:wait}
 .meta,small{font-size:14px;color:#516079}
 .thumbs{flex-wrap:wrap}
 .thumbs .arrow{width:36px;height:40px;font-size:20px;color:var(--blue)}
-.editor{width:min(94vw,630px)}
-.editor .pair+.pair{margin-top:14px}
 .editor section,.editor form{padding-bottom:0;margin-bottom:0}
 .editor .save-row{display:flex;position:sticky;bottom:0;background:var(--paper);border-top:1px solid var(--line);align-items:center;justify-content:space-between;gap:8px;padding:12px 0 max(12px,env(safe-area-inset-bottom))}
 .editor .save-row>*{margin:0}
@@ -63,8 +57,8 @@ button:disabled{opacity:.55;cursor:wait}
 .upload-area:focus-within,.upload-area.dragging{outline:2px solid var(--blue);background:#e3edff}
 .upload-area i{font-size:26px;margin-bottom:4px}
 .upload-area small{margin:3px 0 0;font-weight:400;font-size:12px;text-align:center}
-.editor .thumbs button{color:var(--blue);min-height:32px}
-.editor .thumbs>div{width:85px;text-align:center}
+.editor .thumbs button{color:var(--blue);min-height:40px}
+.editor .thumbs>div{width:108px;position:relative;text-align:center}
 .editor .thumbs>div button+button{margin-left:6px}
 .order-summary{display:grid;grid-template-columns:84px minmax(0,1fr);gap:15px;align-items:center;margin-bottom:10px}
 .order-summary strong{display:block;color:var(--red);font-size:17px}
@@ -91,8 +85,8 @@ button:disabled{opacity:.55;cursor:wait}
 .case .stars button{font-size:28px;color:#b66500;padding-right:7px}
 .case .slot{line-height:1.6}
 .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:20px}
-.metrics button{text-align:left;background:white;border:1px solid var(--ink);padding:12px;box-shadow:2px 3px var(--ink);border-radius:8px;font-size:14px}
-.metrics b{display:block;margin-top:10px;color:var(--blue);font-size:21px}
+.metrics button{text-align:left;background:white;border:1px solid var(--line);padding:18px;border-radius:12px;font-size:14px}
+.metrics b{display:block;margin-top:10px;color:var(--blue);font-size:24px;font-variant-numeric:tabular-nums}
 .dot{color:#bd3719}
 dialog:has(.case){width:min(94vw,565px)}
 @media(max-width:600px){.case .pair:has(input[type=date]){display:block}.case .pair label{margin-bottom:10px}}

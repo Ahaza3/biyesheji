@@ -130,7 +130,7 @@
     </main>
   </div>
   <dialog ref="panel" :class="{productDetail:panel==='detail',editor:panel==='edit'}" aria-label="拾集" @click.self="dismiss" @cancel.prevent="dismiss" @close="onClose">
-    <admin-panel v-if="panel==='admin'" :me="me" @updated="load()"/>
+    <admin-panel ref="admin" v-if="panel==='admin'" :me="me" @updated="load()"/>
     <button v-if="mailView && ['orders','cases','account','detail'].includes(panel)" class="link back-mail" @click="open('inbox')"><i class="el-icon-arrow-left"></i> 返回消息中心</button>
     <inbox v-if="panel==='inbox'" :initial="mailView" @count="unread=$event" @jump="jump"/>
     <my-cases v-if="panel==='cases'" :target="target"/>
@@ -142,7 +142,7 @@
       <p role="alert" v-if="actionError">{{actionError}}</p>
     </section>
     <orders @profile="profile" @revisit="revisit" v-if="panel==='orders'" :initial-id="orderId" :from-mail="!!mailView" @updated="load()"/>
-    <account-panel v-if="panel==='account'" :key="me.id||'guest'" :me="me" :intent="intent" @changed="changed"/>
+    <account-panel ref="account" v-if="panel==='account'" :key="me.id||'guest'" :me="me" :intent="intent" @changed="changed"/>
     <product-form ref="editor" v-if="panel==='edit'" :product="selected" :categories="categories" :conditions="conditions" @saved="saved"/>
     <div class="detail-layout" v-if="panel==='detail' && selected">
       <div class="gallery" @keydown.left.prevent="stepImage(-1)" @keydown.right.prevent="stepImage(1)" @touchstart.passive="touchX=$event.touches[0].clientX" @touchend.passive="swipe($event)">
@@ -214,6 +214,7 @@ import {api} from './api/client'
 import 'element-ui/lib/theme-chalk/icon.css'
 import './style.css'
 import './market.css'
+import './panels.css'
 
 const defaults=()=>({keyword:'',categoryId:'',conditionCode:'',minPrice:'',maxPrice:''})
 const uniqueId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
@@ -323,7 +324,8 @@ export default {
       })
     },
     dismiss(){
-      if(this.panel==='edit' && !this.$refs.editor?.canLeave())return
+      const panel=this.$refs[this.panel==='edit'?'editor':this.panel]
+      if(panel?.canLeave&&!panel.canLeave())return
       this.close()
     },
     close(){this.$refs.panel.close()},
