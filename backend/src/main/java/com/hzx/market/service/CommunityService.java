@@ -13,10 +13,12 @@ public class CommunityService {
     private final CommunityMapper db;
     private final TradeService trade;
     private final TradeMapper orders;
+    private final AccountService accounts;
     private final ImageStore images;
     private final ObjectMapper json;
 
-    public CommunityService(CommunityMapper db,TradeService trade,TradeMapper orders,ImageStore images,ObjectMapper json){
+    public CommunityService(CommunityMapper db,TradeService trade,TradeMapper orders,ImageStore images,ObjectMapper json,AccountService accounts){
+        this.accounts=accounts;
         this.db=db;
         this.trade=trade;
         this.orders=orders;
@@ -123,6 +125,19 @@ public class CommunityService {
             trade.event(uid,o,"DISPUTED",complete?"COMPLETED":"CANCELLED",complete?"裁定成交并模拟结算":"裁定取消，商品暂停预约",reason);
         }else if(!result.equals(d.get("result"))||!reason.equals(d.get("decisionReason")))throw changed();
         return summary(uid,id,true);
+    }
+
+    // Use one snapshot for moderation changes and one database time for the seven-day boundary.
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Map<String,Object> reviewPage(long id,String role,int page){
+        if(role!=null&&!Set.of("BUYER","SELLER").contains(role))
+            throw error(400,"INVALID_ROLE","请选择买家或卖家身份");
+        long start=offset(page);
+        var cutoff=orders.now();
+        var credit=accounts.creditAt(id,cutoff);
+        long total=num(credit.get(role==null?"overall":role.toLowerCase(Locale.ROOT)),"count");
+        var items=db.reviewsAt(id,role,start,cutoff);
+        return Map.of("credit",credit,"items",items,"hasMore",start+items.size()<total);
     }
 
     public Object review(long uid,long id,Review r){

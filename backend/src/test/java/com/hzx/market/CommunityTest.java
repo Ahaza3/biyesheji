@@ -89,6 +89,66 @@ class CommunityTest {
         assertThrows(Failure.class,()->community.review(2,oid,review));
     }
 
+    private long complete(long product,long buyer,long seller){
+        long slot=number("SELECT MIN(id) FROM meetup_slot WHERE product_id="+product);
+        long oid=id(trade.book(buyer,new TradeService.Booking(product,slot,1,UUID.randomUUID().toString())),"orderId");
+        trade.act(buyer,oid,"confirm",null);
+        trade.act(seller,oid,"confirm",null);
+        return oid;
+    }
+
+    private void score(Object page,String role,int count,double average){
+        var credit=(Map<?,?>)((Map<?,?>)page).get("credit");
+        var row=(Map<?,?>)credit.get(role);
+        assertEquals(count,id(row,"count"));
+        assertEquals(average,((Number)row.get("average")).doubleValue(),0.001);
+    }
+
+    @Test void roleCreditAfterModeration(){
+        long low=complete(2,2,1),high=complete(3,3,1),buy=complete(12,1,2);
+        for(long oid:new long[]{low,high,buy})
+            community.review(1,oid,new CommunityService.Review(5,null,null));
+        long rid=id(community.review(2,low,new CommunityService.Review(1,null,"reported")),"reviewId");
+        community.review(3,high,new CommunityService.Review(5,null,null));
+        community.review(2,buy,new CommunityService.Review(4,null,null));
+        var before=community.reviewPage(1,"SELLER",1);
+        score(before,"overall",3,3.33);
+        score(before,"seller",2,3);
+        score(before,"buyer",1,4);
+        assertEquals(2,((List<?>)before.get("items")).size());
+        long report=id(governance.report(1,new Report("ABUSE","problem",null,rid,null,low,null,null)),"reportId");
+        governance.resolve(5,report,result("INVALIDATE"));
+        var after=community.reviewPage(1,"BUYER",1);
+        score(after,"overall",2,4.5);
+        score(after,"seller",1,5);
+        score(after,"buyer",1,4);
+        assertEquals(social.reviews(1,"BUYER",0),after.get("items"));
+        assertNull(trade.detail(1,low).get("receivedReviewId"));
+    }
+
+    @Test void reviewPageBoundary(){
+        for(int i=1;i<=21;i++){
+            db.update("""
+                INSERT INTO product(seller_id,category_id,title,description,price,area,condition_code,published_at)
+                SELECT seller_id,category_id,title,description,price,area,condition_code,NOW() FROM product WHERE id=2
+                """);
+            long product=number("SELECT LAST_INSERT_ID()");
+            db.update("INSERT INTO meetup_slot(product_id,start_at,end_at,place) VALUES(?,NOW()+INTERVAL 1 DAY,NOW()+INTERVAL 2 DAY,'a')",product);
+            long oid=complete(product,2,1);
+            community.review(1,oid,new CommunityService.Review(4,null,null));
+            community.review(2,oid,new CommunityService.Review(5,null,"text-"+i));
+            if(i==20)assertEquals(false,community.reviewPage(1,"SELLER",1).get("hasMore"));
+        }
+        var first=community.reviewPage(1,"SELLER",1);
+        var second=community.reviewPage(1,"SELLER",2);
+        assertEquals(true,first.get("hasMore"));
+        assertEquals(20,((List<?>)first.get("items")).size());
+        assertEquals(false,second.get("hasMore"));
+        assertEquals(1,((List<?>)second.get("items")).size());
+        assertEquals("text-1",((Map<?,?>)((List<?>)second.get("items")).get(0)).get("body"));
+        assertEquals(List.of(),community.reviewPage(1,"BUYER",1).get("items"));
+    }
+
     @Test void noReviewAtDeadline(){
         long oid=book();
         trade.act(1,oid,"confirm",null);
@@ -283,10 +343,8 @@ class CommunityTest {
     }
 
     @Test void hiddenTextKeepsStars(){
-        long oid=book();
-        trade.act(1,oid,"confirm",null);
-        trade.act(2,oid,"confirm",null);
-        var review=new CommunityService.Review(3,null,"original");
+        long oid=complete(2,2,1);
+        var review=new CommunityService.Review(3,List.of("准时"),"original");
         long rid=id(community.review(2,oid,review),"id");
         community.review(1,oid,review);
         long report=id(governance.report(1,new Report("ABUSE","bad",null,rid,null,oid,null,null)),"reportId");
@@ -294,6 +352,14 @@ class CommunityTest {
         var published=social.reviews(1,"SELLER",0).get(0);
         assertNull(published.get("body"));
         assertEquals(3,id(published,"stars"));
+        var page=community.reviewPage(1,null,1);
+        score(page,"overall",1,3);
+        score(page,"seller",1,3);
+        assertFalse(page.toString().contains("original"));
+        var detail=trade.detail(1,oid);
+        assertNull(detail.get("receivedBody"));
+        assertEquals(3,id(detail,"receivedStars"));
+        assertTrue(detail.get("receivedTags").toString().contains("准时"));
         assertEquals(1,number("SELECT COUNT(*) FROM review WHERE recipient_id=1 AND invalidated_at IS NULL"));
     }
 

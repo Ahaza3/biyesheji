@@ -1,6 +1,6 @@
-# P2-01 核心交易回归 · 2026-12-21
+# P2-01 核心交易回归 · 2026-12-22
 
-本轮在全新 MySQL 测试库运行 `mvn package`，56 项通过，失败、错误、跳过均为 0。以下按原简报整理本地验证范围。实体手机及双环境验收仍待完成。
+本轮在全新 MySQL 测试库运行 `mvn package`，61 项通过，失败、错误、跳过均为 0。以下按原简报整理本地验证范围。实体手机及双环境验收仍待完成。
 
 ## 用例与自动化证据
 
@@ -11,6 +11,8 @@
 | TC06–10 预约与取消 | 同时段和跨时段各成功一次。买家取消保留两个未来时段，卖家取消并暂停只保留另一个时段。旧取消重放后原单仍仅一条取消日志、双方各一条取消通知，新单继续占用商品 | TradeTest.twoBuyersAndReplay、actorAndStateChecks、snapshotIsImmutableAcrossCancellationAndResale |
 | TC11 交接 | 双方同时确认仅结算一次，无人确认到期取消，单方确认按较晚时间计算争议期限 | TradeTest.simultaneousHandover、BoundaryTest.twoHours、laterOfFirstConfirmationAndEnd |
 | TC12 评价 | 互评后公开，单评到期公开。双方均未评价时，满 7 天拒绝补评，评价和公开通知均为 0 条 | CommunityTest.reviewPrivacyAndModeration、singleReviewDeadline、noReviewAtDeadline |
+| TC12 双盲与并发 | 同一人并发提交仅接受一次，双方同时提交则各一条。两种场景在互评完成后均为 1 条邀请、2 条公开通知。本人能读取自己的回执编号，另一方在公开前看不到编号、星级、标签和正文 | TradeTest.simultaneousReviews、MarketHttpTest.reviewReceiptAndPublicPage、BoundaryTest.visibilityChangesExactlyAtDeadlineBeforeNotification |
+| TC12 信用与翻页 | 隐藏文字后，主页和订单仍显示星级与标签。卖家身份收到 5 星和 1 星，买家身份收到 4 星。作废 1 星后，综合均分从 3.33 变为 4.5，卖家分从 3 变为 5，买家分仍为 4。20 条时无下一页，21 条时第 2 页仅 1 条 | CommunityTest.hiddenTextKeepsStars、roleCreditAfterModeration、reviewPageBoundary |
 | TC14 治理 | 评价举报仅展示选取的留言，作废后移出公开评价。处罚和申诉按权限处理 | CommunityTest.selectedMessagesOnly、reviewPrivacyAndModeration、restrictionsAndAppeals |
 | TC14 商品复核 | 违规下架取消原预约后不能直接送审。原样保存和原样提交时段均被拒绝，退回后需要重新修改。旧版本、非卖家和重复送审均被拒绝 | CommunityTest.autoCancellationIsNotSellerRevision、unchangedSaveIsNotSellerRevision、auditVersion、rejectionStartsNewRevisionRound、MarketHttpTest.blockedSlotsRequireActualChange |
 | TC14 限制期限 | 限制 7 天减为 3 天，从原生效时刻起算。到期后显示已到期并恢复交易资格。处罚与申诉结果只通知本人 | CommunityTest.penaltyHistoryAndExpiry |
@@ -43,6 +45,18 @@
 - 两名管理员同时领取仅一人成功。相反裁定仅一个生效，结案后不可读完整留言。
 
 ## 浏览器验证
+
+### 双盲互评与个人信用
+
+2026-12-22，独立联调库，Chrome 两个账号会话，1440×900、390×844 和 320×844。前端生产构建通过。以下编号仅用于这次联调。
+
+| 场景 | 验证结果 |
+|---|---|
+| 提交后断网 | 修复前，写入成功后拦截订单刷新，提交按钮仍可点击。修复后，订单 5 保留买家的评价回执 #9，重新加载只读订单。卖家提交后丢弃响应，页面查回回执 #10。双方各发出一次提交请求，数据库共 2 条，均已公开。 |
+| 请求未送达 | 订单 4 同时拦截提交和查询，未确认前禁止再次提交。恢复查询后，确认未写入，保留原星级和文字。用户再次点击后提交成功。另一端模拟同账号已在别处提交，旧表单收到 409 后查回已提交的记录。 |
+| 身份切换 | 修复前，切换到买家身份后遇到网络错误，仍看到卖家身份下的五星评价。修复后立即清空旧列表。延迟的卖家请求未覆盖买家页，重试后显示空状态。三项评分和列表用同一数据库快照与截止时刻查询。 |
+| 单方评价到期 | 将联调库订单 7 的成交时间调到距 7 天截止还剩 15 秒。卖家保持订单打开，截止后表单自动关闭，显示买家的 4 星、标签和正文。另一标签页原先显示 4.67 分（6 条），打开历史评价再返回，主页同步为 4.57 分（7 条）。 |
+| 权限与适配 | 模拟订单读取返回 403，旧回执、评价和订单正文消失。恢复权限后可重新读取。Tab 进入评分，方向键调整星级，Esc 取消离开后保留输入。窄屏下检查 400 个连续字母换行和滚动后的关闭按钮。启用减弱动效时弹窗无入场动画。 |
 
 ### 举报、处罚申诉与商品复核
 

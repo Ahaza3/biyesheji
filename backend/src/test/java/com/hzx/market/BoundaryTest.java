@@ -79,12 +79,16 @@ class BoundaryTest {
         assertNull(before.get("receivedBody"));
         assertNull(before.get("receivedStars"));
         assertNull(before.get("receivedTags"));
+        assertNull(before.get("myReviewId"));
+        assertNotNull(trade.detail(2,id).get("myReviewId"));
+        assertFalse(community.reviewPage(1,null,1).toString().contains("private until deadline"));
         assertNotNull(trade.detail(2,id).get("reviewSubmittedAt"));
         assertEquals(List.of("REVIEW"),before.get("allowedActions"));
         long prior=((Number)accounts.credit(1,"SELLER").get("count")).longValue();
         at("08T16:00");
         var after=trade.detail(1,id);
         assertEquals("private until deadline",after.get("receivedBody"));
+        assertTrue(community.reviewPage(1,null,1).toString().contains("private until deadline"));
         assertEquals(List.of("REPORT_REVIEW"),after.get("allowedActions"));
         assertEquals(prior+1,((Number)accounts.credit(1,"SELLER").get("count")).longValue());
         assertTrue(reviews.reviews(1,"SELLER",0).stream().anyMatch(r->"private until deadline".equals(r.get("body"))));

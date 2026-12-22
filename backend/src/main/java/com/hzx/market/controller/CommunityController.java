@@ -110,7 +110,9 @@ public class CommunityController {
     @GetMapping("/users/{id}/reviews")
     public Api<?> publicReviews(@PathVariable long id,
             @RequestParam(required=false) String recipientRole,
+            @RequestParam(defaultValue="false") boolean includeCredit,
             @RequestParam(defaultValue="1") int page){
+        if(includeCredit)return ok(service.reviewPage(id,recipientRole,page));
         return ok(db.reviews(id,recipientRole,offset(page)));
     }
 

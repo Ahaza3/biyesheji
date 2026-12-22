@@ -18,6 +18,7 @@
             <small>{{o.myRole==='BUYER'?'买入':'卖出'}} · <span :class="o.status">{{state[o.status]}}</span></small>
             <b>{{o.snapshot.title}}</b>
             <strong>¥{{o.agreedPrice}}</strong>
+            <span v-if="o.allowedActions.includes('REVIEW')" class="review-reminder">待评价 · {{time(o.reviewDeadline)}} 前</span>
           </div>
         </div>
         <span class="meta"><i class="el-icon-time"></i> {{time(o.startAt)}} · {{o.snapshot.place}}</span>
@@ -26,7 +27,7 @@
       <button v-if="page*10<total" class="link" @click="list(page+1)">下一页</button>
     </template>
     <template v-else-if="order">
-      <button v-if="!fromMail" class="link" :disabled="busy" @click="list(page)">‹ 我的订单</button>
+      <button v-if="!fromMail" class="link order-back" :disabled="busy" @click="list(page)">‹ 我的订单</button>
       <div class="trade-heading">
         <h2>{{state[order.status]}}</h2>
         <span>订单 #{{order.orderId}}</span>
@@ -38,7 +39,7 @@
       <div class="meet-info">
         <div><i class="el-icon-location-outline"></i>{{order.snapshot.place}}</div>
         <div><i class="el-icon-time"></i>{{time(order.startAt)}} 至 {{order.endAt.slice(0,10)===order.startAt.slice(0,10)?order.endAt.slice(11,16):time(order.endAt)}}</div>
-        <button @click="$emit('profile',order.counterpartyId)"><i class="el-icon-user"></i>{{order.myRole==='BUYER'?'卖家':'买家'}} · {{order.counterparty}} ›</button>
+        <button @click="canLeave()&&$emit('profile',order.counterpartyId)"><i class="el-icon-user"></i>{{order.myRole==='BUYER'?'卖家':'买家'}} · {{order.counterparty}} ›</button>
       </div>
       <details><summary>预约时的商品快照</summary>
         <div class="snapshots">
@@ -50,7 +51,7 @@
         <p v-if="order.snapshot.faultText">故障说明 · {{order.snapshot.faultText}}</p>
       </details>
       <p v-if="order.cancelReason">取消原因 · {{order.cancelReason}}</p>
-      <button v-if="order.status==='CANCELLED'" class="link" @click="$emit('revisit',order.productId)">查看当前商品与可约时段</button>
+      <button v-if="order.status==='CANCELLED'" class="link" @click="canLeave()&&$emit('revisit',order.productId)">查看当前商品与可约时段</button>
       <p v-if="order.triggerType">争议来源 · {{({MANUAL:'用户申请',TIMEOUT:'回应超时',TAKEDOWN:'违规下架'})[order.triggerType]}}</p>
       <p v-if="order.myDisputeReason">我的申请 · {{order.myDisputeReason}}</p>
       <p v-if="order.status==='COMPLETED'">已模拟结算 ¥{{order.agreedPrice}}，未发生线上扣款。</p>
@@ -76,8 +77,10 @@
         <button class="primary" :disabled="busy">{{mode==='confirm'?'确认已交接':'提交原因'}}</button>
         <button type="button" class="link" @click="mode=''" :disabled="busy">{{mode==='confirm'?'暂不确认':'暂不操作'}}</button>
       </form>
-      <h3>订单留言</h3>
+      <trade-review v-if="order.status==='COMPLETED'" ref="review" :key="order.orderId" :order="order"
+        :expired="reviewExpired" :busy="busy" :checking="checkingReview" @submit="review"/>
       <p role="alert" v-if="error">{{error}} <button class="link" :disabled="busy" @click="retry">重新加载</button></p>
+      <h3>订单留言</h3>
       <div class="messages" ref="thread" role="log" aria-label="订单留言" tabindex="0">
         <div v-for="m in messages" :key="m.id" class="chat-line" :class="{mine:m.mine}">
           <img v-if="m.avatarUrl" class="face" :src="m.avatarUrl" alt=""><span v-else class="face">{{m.nickname.slice(0,1)}}</span>
@@ -89,7 +92,7 @@
         <input aria-label="订单留言" v-model="body" :disabled="sending" placeholder="协调面交时间和地点" required maxlength="2000">
         <button class="primary" :disabled="busy||!body.trim()">发送留言</button>
       </form>
-      <order-community :key="order.orderId+order.status" :order="order" :messages="messages" @updated="run(()=>refresh(order.orderId))"/>
+      <order-community ref="community" :key="order.orderId+order.status" :order="order" :messages="messages"/>
     </template>
     <p v-if="busy && !order" role="status">正在读取订单…</p>
     <p role="alert" v-if="error&&!order">{{error}} <button class="link" :disabled="busy" @click="retry">重新加载</button></p>
@@ -99,15 +102,17 @@
 <script>
 import {api,upload,serverNow,beijingTime} from '../api/client'
 import OrderCommunity from './OrderCommunity.vue'
+import TradeReview from './TradeReview.vue'
 import Photo from './Photo.vue'
 export default {
-  components:{Photo,OrderCommunity},
+  components:{Photo,OrderCommunity,TradeReview},
   props:['initialId','fromMail'],
   data:()=>({now:serverNow(),role:'',status:'',order:null,items:[],total:0,page:1,messages:[],busy:false,error:'',mode:'',sellerAction:'',body:'',reason:'',
-    sending:false,requestedId:null,revision:0,
+    sending:false,requestedId:null,revision:0,checkingReview:false,
     state:{WAITING:'待交接',ONE_CONFIRMED:'单方已确认',COMPLETED:'已完成',CANCELLED:'已取消',DISPUTED:'争议处理中'}}),
   computed:{
     waiting(){return this.order.status==='WAITING'},
+    reviewExpired(){return !!this.order?.reviewDeadline&&this.now>=beijingTime(this.order.reviewDeadline)},
     seconds(){return this.order?.dueAt?Math.ceil((beijingTime(this.order.dueAt)-this.now)/1000):0},
     remaining(){
       const s=this.seconds
@@ -120,13 +125,16 @@ export default {
   },
   created(){
     this.clock=setInterval(()=>{
-      const previous=this.seconds
+      const previous=this.seconds,expired=this.reviewExpired
       this.now=serverNow()
-      if(previous>0 && this.seconds<=0)this.poll()
+      if((previous>0 && this.seconds<=0)||(!expired&&this.reviewExpired))this.poll()
     },1000)
     this.initialId?this.select(this.initialId):this.list(1)},
   beforeDestroy(){this.revision++;clearInterval(this.timer);clearInterval(this.clock)},
   methods:{
+    canLeave(){
+      return (!this.$refs.review||this.$refs.review.canLeave())&&(!this.$refs.community||this.$refs.community.canLeave())
+    },
     time(t){return t.slice(0,16).replace('T',' ')},
     async run(action,background=false){
       if(this.busy)return
@@ -136,6 +144,7 @@ export default {
         if(rev!==this.revision)return
         this.error=e.message
         if(['FORBIDDEN','UNAVAILABLE','LOGIN_REQUIRED'].includes(e.code)){
+          this.checkingReview=false
           clearInterval(this.timer);this.order=null;this.items=[];this.messages=[];this.mode='';this.body='';this.reason=''
         }else if(e.code==='ORDER_CHANGED'&&this.order){
           this.mode=''
@@ -155,7 +164,8 @@ export default {
       finally{this.polling=false}
     },
     list(page){
-      if(this.busy)return
+      if(this.busy||!this.canLeave())return
+      this.checkingReview=false
       clearInterval(this.timer)
       this.requestedId=null
       this.$el?.closest('dialog')?.scrollTo(0,0)
@@ -185,8 +195,27 @@ export default {
       if(rev!==this.revision)return
       if(this.order.status!==latest.status){this.mode='';this.reason='';this.sellerAction='';this.$emit('updated')}
       this.now=serverNow()
+      if(this.checkingReview&&!latest.reviewSubmittedAt&&latest.allowedActions.includes('REVIEW'))
+        this.error='暂未查到已提交的评价，已保留填写内容。'
       this.order=latest
+      this.checkingReview=false
       await this.readMessages(id,rev,follow)
+    },
+    review(input){
+      if(this.checkingReview||this.reviewExpired||!this.order.allowedActions.includes('REVIEW'))return
+      this.run(async()=>{
+        const id=this.order.orderId
+        try{
+          const receipt=await api('/orders/'+id+'/reviews','POST',input)
+          // A successful write stays acknowledged even if the following read fails.
+          this.order={...this.order,myReviewId:receipt.reviewId,reviewSubmittedAt:receipt.submittedAt,
+            canReview:false,allowedActions:this.order.allowedActions.filter(a=>a!=='REVIEW')}
+        }catch(e){
+          if(e.code&&e.code!=='STATE_CHANGED')throw e
+          this.checkingReview=true
+        }
+        await this.refresh(id)
+      })
     },
     async readMessages(id,rev,follow){
       let more

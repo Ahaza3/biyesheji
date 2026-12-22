@@ -63,9 +63,13 @@ public class AccountService {
     public Map<String,Object> publicProfile(long id) {
         var p=profile(id);
         p.keySet().removeAll(java.util.Set.of("role","tradeRestricted","avatarKey"));
-        p.put("credit",Map.of("overall",accounts.credit(id,null),
-                "buyer",accounts.credit(id,"BUYER"),"seller",accounts.credit(id,"SELLER")));
+        p.put("credit",creditAt(id,null));
         return p;
+    }
+
+    Map<String,Map<String,Object>> creditAt(long id,java.time.LocalDateTime cutoff){
+        return Map.of("overall",accounts.creditAt(id,null,cutoff),
+                "buyer",accounts.creditAt(id,"BUYER",cutoff),"seller",accounts.creditAt(id,"SELLER",cutoff));
     }
 
     @Transactional

@@ -9,11 +9,13 @@ export const labels={
   MANUAL:'主动申请',TIMEOUT:'回应超时',TRADE:'交易',INTERACTION:'互动',AUDIT:'审核',SYSTEM:'系统'
 }
 
+export const time=t=>t?.slice(0,16).replace('T',' ')
+export const keys=value=>typeof value==='string'?JSON.parse(value):value||[]
+
 export const actions={
   data:()=>({labels,busy:false,error:'',success:''}),
   methods:{
-    time:t=>t?.slice(0,16).replace('T',' '),
-    keys:value=>typeof value==='string'?JSON.parse(value):value||[],
+    time,keys,
     async run(fn){
       if(this.busy)return
       this.busy=true;this.error='';this.success=''

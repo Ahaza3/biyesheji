@@ -41,10 +41,14 @@ public interface AccountMapper {
     @Select("""
         SELECT COUNT(*) count, ROUND(AVG(stars),2) average FROM review r JOIN trade_order o ON o.id=r.order_id
         WHERE r.recipient_id=#{id} AND
-        """ + CommunityMapper.PUBLIC_REVIEW + """
+        """ + CommunityMapper.PUBLIC_REVIEW_AT + """
          AND (#{role} IS NULL OR recipient_role=#{role})
         """)
-    Map<String,Object> credit(long id, String role);
+    Map<String,Object> creditAt(long id, String role, java.time.LocalDateTime cutoff);
+
+    default Map<String,Object> credit(long id,String role){
+        return creditAt(id,role,null);
+    }
 
     @Select("SELECT EXISTS(SELECT 1 FROM account WHERE avatar_key=#{key})")
     boolean publicAvatar(String key);

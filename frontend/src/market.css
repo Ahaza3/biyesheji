@@ -77,12 +77,10 @@ button:disabled{opacity:.55;cursor:wait}
 .case{overflow-wrap:anywhere}
 .case summary{cursor:pointer;color:var(--blue);font-size:14px;padding:10px 0}
 .case .tabs{gap:16px;font-size:14px;margin:18px 0}
-.case input[type=checkbox],.case .tag{display:inline;width:auto;margin-right:5px;accent-color:var(--blue)}
-.case .tag{font-size:13px}
+.case input[type=checkbox]{display:inline;width:auto;margin-right:5px;accent-color:var(--blue)}
 .case .pair select{flex:1}
 .case .proof{display:block;max-width:100%;max-height:290px;margin:8px auto;object-fit:contain}
 .case textarea{min-height:76px;margin-bottom:10px}
-.case .stars button{font-size:28px;color:#b66500;padding-right:7px}
 .case .slot{line-height:1.6}
 .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:20px}
 .metrics button{text-align:left;background:white;border:1px solid var(--line);padding:18px;border-radius:12px;font-size:14px}
@@ -151,6 +149,16 @@ dialog.productDetail{width:min(94vw,950px)}
 
 /* 消息和订单共用纸面底色，未读及交易动作使用蓝墨色。 */
 dialog:has(.inbox),dialog:has(.orders){width:min(94vw,600px)}
+dialog[open]:has(.orders){display:flex;flex-direction:column;scroll-padding-top:60px}
+dialog:has(.orders)>*{flex:none}
+dialog:has(.orders) .close{position:sticky;order:-1;align-self:flex-end;margin:0 10px -40px 0;right:auto}
+.orders{--order-padding:30px;padding:20px var(--order-padding)}
+.orders .order-back,dialog:has(.orders) .back-mail{
+ position:sticky;top:0;display:block;z-index:1;background:var(--paper);text-align:left;
+ margin:-20px calc(-1 * var(--order-padding)) 0;padding:0 60px 0 var(--order-padding);
+ width:calc(100% + 2 * var(--order-padding));min-height:60px
+}
+dialog:has(.orders) .back-mail{margin:0;width:100%;padding-left:24px}
 .back-mail{margin:10px 0 0 14px}
 .back-mail+.orders,.back-mail+.case{padding-top:4px}
 .inbox h2 span{display:inline-block;font-size:13px;line-height:26px;border-radius:15px;padding:0 10px;background:#fff0a9;vertical-align:middle}
@@ -201,7 +209,8 @@ dialog:has(.inbox),dialog:has(.orders){width:min(94vw,600px)}
 .orders .composer .primary{padding:0 14px;min-height:44px;margin:0}
 @media(max-width:600px){
  dialog:has(.orders),dialog:has(.inbox){height:100dvh;width:100%;max-width:none;max-height:none;margin:0;border-radius:0}
- dialog:has(.orders) .close,dialog:has(.inbox) .close{position:fixed}
+ dialog:has(.inbox) .close{position:fixed}
+ .orders{--order-padding:15px}
  .inbox,.orders{padding:20px 15px max(20px,env(safe-area-inset-bottom))}
  .mail-row{gap:8px;padding:14px 0;grid-template-columns:34px minmax(0,1fr) 14px}
  .mail-icon{width:34px;height:34px}
@@ -210,6 +219,6 @@ dialog:has(.inbox),dialog:has(.orders){width:min(94vw,600px)}
  .mail-tabs b{font-size:11px;min-width:16px;line-height:16px;margin-left:2px;padding:0 3px}
  .mail-tools{gap:3px}
  .mail-tools .link{padding:0 3px}
- .trade-heading{padding-right:20px}
+ .trade-heading{padding-right:0}
  .composer .primary{font-size:14px}
 }

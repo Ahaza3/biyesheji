@@ -51,6 +51,30 @@ class MarketHttpTest {
         call(0,get("/feed").param("channel","HOT"),"").andExpect(status().isOk());
     }
 
+    @Test void reviewReceiptAndPublicPage() throws Exception {
+        long slot=db.queryForObject("SELECT MIN(id) FROM meetup_slot WHERE product_id=2",Long.class);
+        var booking=new com.hzx.market.service.TradeService.Booking(2,slot,1,"http-review");
+        long id=Long.parseLong(((java.util.Map<?,?>)trade.book(2,booking)).get("orderId").toString());
+        trade.act(1,id,"confirm",null);
+        trade.act(2,id,"confirm",null);
+        String path="/orders/"+id+"/reviews";
+        call(2,post(path),"{\"body\":\"missing stars\"}").andExpect(status().isBadRequest());
+        call(3,post(path),"{\"stars\":4}").andExpect(status().isNotFound());
+        call(2,post(path),"{\"stars\":5,\"body\":\"blind\"}").andExpect(status().isOk());
+        call(2,get("/orders/"+id),"").andExpect(jsonPath("$.data.myReviewId").exists());
+        call(1,get("/orders/"+id),"").andExpect(jsonPath("$.data.myReviewId").doesNotExist())
+            .andExpect(jsonPath("$.data.receivedReviewId").doesNotExist());
+        var page=get("/users/1/reviews").param("includeCredit","true").param("recipientRole","SELLER");
+        http.perform(page).andExpect(jsonPath("$.data.items").isEmpty()).andExpect(jsonPath("$.data.credit.overall.count").value(0));
+        call(1,post(path),"{\"stars\":4}").andExpect(status().isOk());
+        http.perform(page).andExpect(jsonPath("$.data.items[0].body").value("blind"))
+            .andExpect(jsonPath("$.data.items[0].authorId").doesNotExist())
+            .andExpect(jsonPath("$.data.credit.seller.average").value(5)).andExpect(jsonPath("$.data.hasMore").value(false));
+        http.perform(get("/users/1/reviews")).andExpect(jsonPath("$.data[0].body").value("blind"));
+        http.perform(get("/users/1/reviews").param("includeCredit","true").param("recipientRole","ADMIN"))
+            .andExpect(status().isBadRequest());
+    }
+
     @Test void inspectionIsSeparateFromStudentActivity() throws Exception {
         call(2,get("/admin/products/2"),"").andExpect(status().isForbidden());
         call(5,get("/admin/products/2"),"").andExpect(status().isOk())

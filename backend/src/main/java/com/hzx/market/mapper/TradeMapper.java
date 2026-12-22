@@ -67,7 +67,7 @@ public interface TradeMapper {
           o.due_at dueAt,o.cancel_source cancelSource, d.trigger_type triggerType,
           IF(d.applicant_id=#{uid},d.reason,NULL) myDisputeReason,
           d.decision_reason decisionReason,
-          o.completed_at+INTERVAL 7 DAY reviewDeadline, own.created_at reviewSubmittedAt,
+          o.completed_at+INTERVAL 7 DAY reviewDeadline, CAST(own.id AS CHAR) myReviewId,own.created_at reviewSubmittedAt,
           (o.completed_at>NOW(3)-INTERVAL 7 DAY AND own.id IS NULL) canReview,
           (o.due_at<=NOW(3)) deadlineReached,
           CAST(r.id AS CHAR) receivedReviewId,r.stars receivedStars,r.tags receivedTags,

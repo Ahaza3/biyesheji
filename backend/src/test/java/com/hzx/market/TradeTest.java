@@ -3,6 +3,7 @@ package com.hzx.market;
 import com.hzx.market.common.Api.Failure;
 import com.hzx.market.service.TradeService;
 import com.hzx.market.service.TradeService.*;
+import com.hzx.market.service.CommunityService.Review;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -215,6 +216,33 @@ class TradeTest {
         long id=book(2,booking(fixture(),0));
         assertEquals(List.of(true,true),race(()->service.act(1,id,"confirm",null),()->service.act(2,id,"confirm",null)));
         checkTerminal(id,"COMPLETED");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs={1,2})
+    void simultaneousReviews(long secondAuthor) throws Exception {
+        long id=book(2,booking(fixture(),0));
+        service.act(1,id,"confirm",null);
+        service.act(2,id,"confirm",null);
+        try {
+            var accepted=race(()->community.review(2,id,new Review(5,null,"first")),
+                    ()->community.review(secondAuthor,id,new Review(4,null,"second")));
+            if(secondAuthor==2){
+                assertNotEquals(accepted.get(0),accepted.get(1));
+                assertEquals(1,count("review WHERE order_id=?",id));
+                assertEquals(0,count("notification WHERE event_key=CONCAT('PUBLIC:',?)",id));
+                assertNull(service.detail(1,id).get("receivedStars"));
+                community.review(1,id,new Review(3,null,null));
+            }else assertEquals(List.of(true,true),accepted);
+            assertEquals(2,count("review WHERE published_at IS NOT NULL AND order_id=?",id));
+            assertEquals(1,count("notification WHERE event_key=CONCAT('INVITE:',?)",id));
+            assertEquals(2,count("notification WHERE event_key=CONCAT('PUBLIC:',?)",id));
+            for(long uid:new long[]{1,2})
+                assertEquals(service.detail(uid,id).get("myReviewId"),service.detail(3-uid,id).get("receivedReviewId"));
+        } finally {
+            // These committed transactions must not alter the demo users' credit for other tests.
+            db.update("DELETE FROM review WHERE order_id=?",id);
+        }
     }
 
     @Test void confirmationAndExpiredOrder() throws Exception {

@@ -7,7 +7,9 @@ import org.apache.ibatis.annotations.*;
 @Mapper
 public interface CommunityMapper {
     // Until the scheduled notification runs, derive visibility from the same deadline as submission.
-    String PUBLIC_REVIEW = "r.invalidated_at IS NULL AND COALESCE(r.published_at,o.completed_at+INTERVAL 7 DAY)<=NOW(3)";
+    String VISIBLE_BY = "r.invalidated_at IS NULL AND COALESCE(r.published_at,o.completed_at+INTERVAL 7 DAY)<=";
+    String PUBLIC_REVIEW = VISIBLE_BY + "NOW(3)";
+    String PUBLIC_REVIEW_AT = VISIBLE_BY + "COALESCE(#{cutoff},NOW(3))";
 
     @Select("SELECT order_id FROM dispute WHERE id=#{id}")
     Long orderId(long id);
@@ -118,11 +120,15 @@ public interface CommunityMapper {
         COALESCE(r.published_at,o.completed_at+INTERVAL 7 DAY) publishedAt,a.nickname,CONCAT('/api/files/',a.avatar_key) avatarUrl
         FROM review r JOIN trade_order o ON o.id=r.order_id JOIN account a ON a.id=r.author_id WHERE r.recipient_id=#{id}
         AND
-        """ + PUBLIC_REVIEW + """
+        """ + PUBLIC_REVIEW_AT + """
          AND (#{role} IS NULL OR recipient_role=#{role})
         ORDER BY publishedAt DESC,r.id DESC LIMIT 20 OFFSET #{offset}
         """)
-    List<Map<String,Object>> reviews(long id,String role,long offset);
+    List<Map<String,Object>> reviewsAt(long id,String role,long offset,LocalDateTime cutoff);
+
+    default List<Map<String,Object>> reviews(long id,String role,long offset){
+        return reviewsAt(id,role,offset,null);
+    }
 
     @Select("""
         SELECT category,SUM(read_at IS NULL) unread,MAX(id) latest FROM notification WHERE recipient_id=#{uid} GROUP BY category

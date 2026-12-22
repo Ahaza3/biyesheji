@@ -134,14 +134,14 @@
     <button v-if="mailView && ['orders','cases','account','detail'].includes(panel)" class="link back-mail" @click="canLeave()&&open('inbox')"><i class="el-icon-arrow-left"></i> 返回消息中心</button>
     <inbox v-if="panel==='inbox'" :initial="mailView" @count="unread=$event" @jump="jump"/>
     <my-cases ref="cases" v-if="panel==='cases'" :target="target" @sync="poll"/>
-    <reviews v-if="panel==='reviews'" :profile="seller"/>
+    <reviews v-if="panel==='reviews'" :profile="seller" @credit="seller.credit=$event"/>
     <inspection v-if="panel==='inspection'" @updated="load()"/>
     <section v-if="panel==='hidden'">
       <h2>商品暂不可用</h2><p>重新上架后可在收藏中查看。</p>
       <button class="link" :disabled="busy" @click="favorite(selected)">取消收藏</button>
       <p role="alert" v-if="actionError">{{actionError}}</p>
     </section>
-    <orders @profile="profile" @revisit="revisit" v-if="panel==='orders'" :initial-id="orderId" :from-mail="!!mailView" @updated="load()"/>
+    <orders ref="orders" @profile="profile" @revisit="revisit" v-if="panel==='orders'" :initial-id="orderId" :from-mail="!!mailView" @updated="load()"/>
     <account-panel ref="account" v-if="panel==='account'" :key="me.id||'guest'" :me="me" :intent="intent" @changed="changed"/>
     <product-form ref="editor" v-if="panel==='edit'" :product="selected" :categories="categories" :conditions="conditions" @saved="saved"/>
     <div class="detail-layout" v-if="panel==='detail' && selected">
