@@ -73,6 +73,10 @@ class TradeTest {
             service.act(winner,id,"cancel",action);
             assertEquals(2,db.queryForObject("SELECT COUNT(*) FROM meetup_slot WHERE product_id=? AND removed_at IS NULL",Integer.class,pid));
             long next=book(other,booking(pid,0));
+            var original=attempts[(int)winner-2];
+            assertEquals(String.valueOf(id),service.lookupBooking(winner,original).get("orderId"));
+            assertEquals(id,book(winner,original));
+            assertEquals("CANCELLED",service.detail(winner,id).get("status"));
             service.act(winner,id,"cancel",action);
             assertEquals(2,db.queryForObject("SELECT COUNT(*) FROM notification WHERE event_key=?",Integer.class,"ORDER:"+id+":CANCELLED"));
             assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM operation_log WHERE order_id=? AND to_state='CANCELLED'",Integer.class,id));
@@ -210,6 +214,21 @@ class TradeTest {
         assertEquals("COMPLETED".equals(status)?1:0,count("settlement WHERE order_id=?",id));
         assertEquals(1,count("operation_log WHERE order_id=? AND to_state='"+status+"'",id));
         assertEquals(2,count("notification WHERE event_key=CONCAT('ORDER:',?,':"+status+"')",id));
+    }
+
+    @Test void simultaneousRetriesShareOneBooking() throws Exception {
+        long pid=fixture();
+        var input=booking(pid,0);
+        var results=new ConcurrentLinkedQueue<BookingResult>();
+        var accepted=race(()->results.add(service.submitBooking(2,input)),()->results.add(service.submitBooking(2,input)));
+        assertEquals(List.of(true,true),accepted);
+        assertEquals(1,results.stream().filter(BookingResult::created).count());
+        var id=service.lookupBooking(2,input).get("orderId");
+        assertNotNull(id);
+        assertTrue(results.stream().allMatch(result->id.equals(result.order().get("orderId"))));
+        assertEquals(1,count("trade_order WHERE product_id=?",pid));
+        assertEquals(1,count("operation_log WHERE order_id=? AND to_state='WAITING'",Long.parseLong(id.toString())));
+        assertEquals(2,count("notification WHERE event_key=CONCAT('ORDER:',?,':WAITING')",Long.parseLong(id.toString())));
     }
 
     @Test void simultaneousHandover() throws Exception {

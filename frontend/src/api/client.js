@@ -1,4 +1,5 @@
 let clockDelta=0
+export const uniqueId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
 export const serverNow=()=>Date.now()+clockDelta
 export const beijingTime=value=>Date.parse(value+'+08:00')
 // Other tabs share the session cookie. Invalidate in-flight reads when the account changes.
@@ -9,14 +10,14 @@ if(sessions)sessions.onmessage=()=>{
   window.dispatchEvent(new Event('session-lost'))
 }
 let token
-export async function api(path, method = 'GET', body) {
+export async function api(path, method = 'GET', body, signal) {
   const started=generation
   const form = body instanceof FormData
   const headers = {}
   if (method !== 'GET') headers['X-CSRF-Token'] = token
   if (body && !form) headers['Content-Type'] = 'application/json'
   const response = await fetch('/api' + path, {
-    method, headers, body: form ? body : JSON.stringify(body)
+    method, headers, signal, body: form ? body : JSON.stringify(body)
   }).catch(() => { throw new Error('连接失败，请检查网络后重试') })
   const result = await response.json().catch(() => ({}))
   if(started!==generation)throw new Error('账号已切换，请重新打开页面')

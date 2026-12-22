@@ -1,6 +1,6 @@
 # P2-01 核心交易回归 · 2026-12-22
 
-本轮在全新 MySQL 测试库运行 `mvn package`，61 项通过，失败、错误、跳过均为 0。以下按原简报整理本地验证范围。实体手机及双环境验收仍待完成。
+本轮在全新 MySQL 测试库运行 `mvn package`，64 项通过，失败、错误、跳过均为 0。以下按原简报整理本地验证范围。实体手机及双环境验收仍待完成。
 
 ## 用例与自动化证据
 
@@ -9,6 +9,7 @@
 | TC01–04、TC13 身份与检索 | 正确密码通过，错误密码拒绝。重复学籍、未认证发布和预约被拒绝。公开资料无姓名、学号与用户名。卖家发布带图教材后，另一账号组合筛选命中 1 件，无匹配返回 0 件 | AccountTest.registrationAndVerification、MarketHttpTest.gateAndPrivacy、publishAndFindTextbook、searchAndFavorites、TradeTest.actorAndStateChecks |
 | TC05 收藏 | 重复收藏只保留一条有效记录，取消重收保留两段历史。主动暂停隐藏标题，时段用尽仍能收藏并看到标题 | MarketHttpTest.searchAndFavorites、editsAndSlots |
 | TC06–10 预约与取消 | 同时段和跨时段各成功一次。买家取消保留两个未来时段，卖家取消并暂停只保留另一个时段。旧取消重放后原单仍仅一条取消日志、双方各一条取消通知，新单继续占用商品 | TradeTest.twoBuyersAndReplay、actorAndStateChecks、snapshotIsImmutableAcrossCancellationAndResale |
+| TC06–10 预约重试 | 同一买家并发提交相同请求，只有一次创建，两次均返回同一订单号。取消后重约，再查和重试旧请求仍指向原取消单。卖家、其他买家和管理员以同一请求号查询均未命中。替换商品、时段或版本返回 409 | TradeTest.simultaneousRetriesShareOneBooking、twoBuyersAndReplay、MarketHttpTest.bookingLookupIsPrivateAndDoesNotWrite、changedBookingInputsCannotRecoverOrReplaceOrder |
 | TC11 交接 | 双方同时确认仅结算一次，无人确认到期取消，单方确认按较晚时间计算争议期限 | TradeTest.simultaneousHandover、BoundaryTest.twoHours、laterOfFirstConfirmationAndEnd |
 | TC12 评价 | 互评后公开，单评到期公开。双方均未评价时，满 7 天拒绝补评，评价和公开通知均为 0 条 | CommunityTest.reviewPrivacyAndModeration、singleReviewDeadline、noReviewAtDeadline |
 | TC12 双盲与并发 | 同一人并发提交仅接受一次，双方同时提交则各一条。两种场景在互评完成后均为 1 条邀请、2 条公开通知。本人能读取自己的回执编号，另一方在公开前看不到编号、星级、标签和正文 | TradeTest.simultaneousReviews、MarketHttpTest.reviewReceiptAndPublicPage、BoundaryTest.visibilityChangesExactlyAtDeadlineBeforeNotification |
@@ -45,6 +46,20 @@
 - 两名管理员同时领取仅一人成功。相反裁定仅一个生效，结案后不可读完整留言。
 
 ## 浏览器验证
+
+### 商品预约、断网核对与时段变更
+
+2026-12-22，独立 MySQL 联调库，Chrome 桌面 1440×900、窄屏模拟 390×844 和 320×844。前端生产构建通过。下表编号仅对应本轮最后一次联调。
+
+| 场景 | 修复与实测 |
+|---|---|
+| 提交中与响应丢失 | 修复前，提交过程中仍能选择另一时段，响应丢失后仍可点击「立即预约」。修复后，提交中禁用选择。订单 1 已创建，丢弃响应并中断首次查询，恢复后点「查询预约结果」找回时段 16 的订单 1，浏览器只发出一次预约提交。 |
+| 未送达与超时 | 拦截首次提交，查询未命中，手动重试沿用相同的请求号、商品 2、时段 2 和版本 3，生成订单 2。另将订单 5 的成功响应延迟 14 秒，页面约 12 秒后自动查询并打开原单，共一次提交、一次查询。 |
+| 卖家修改与抢约 | 教材由 30 元改为 35 元，原版本预约被拒绝。页面展示新旧价格，清空选择。再修改描述并阻断刷新，页面禁用旧时段，重新加载后可继续。两名买家选择不同时段同时提交，仅生成 35 元的订单 3，另一方返回集市并看到占用提示。 |
+| 截止与刷新 | 刷新时商品版本和时段不变，原选择保留。打开详情等待所选时段开始，页面标为已截止并取消选择，仍可选另一个时段。卖家清空时段后刷新，保留收藏入口。键盘方向键可切换，150 个连续字母的地点在 320 像素宽度下换行。 |
+| 资格变化 | 游客登录后返回原商品，时段未预选。卖家无法预约自己发布的商品。订单 4 提交成功后丢弃响应，自动查回。另一买家选好时段后被管理员限制，提交返回 403，页面显示处罚与申诉入口，仍可收藏。 |
+
+预约查询以当前会话的买家身份为准，复用原请求号、商品、时段和版本。查询未命中代表此刻没有查到匹配订单，原样重试仍用同一请求号。关闭详情或刷新整个页面后，可在「我的订单」核对。测试结束后已取消联调订单。
 
 ### 双盲互评与个人信用
 

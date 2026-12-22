@@ -175,13 +175,10 @@
           <span v-else-if="selected.auditStatus==='BLOCKED'&&!canResubmit">请按审核意见修改商品并保存，再提交复核。</span>
         </div>
         <button class="link" v-if="me.tradeRestricted" @click="viewPenalties">交易受限，查看处罚与申诉</button>
-        <h3>面交安排</h3>
-        <p v-if="selected.availability!=='AVAILABLE'&&selected.auditStatus==='NORMAL'">{{status(selected)}}</p>
-        <p v-else-if="!selected.slots.length">暂无可约时间</p>
-        <label class="slot" v-for="s in selected.slots" :key="s.id">
-          <input v-if="canBook" type="radio" name="slot" v-model="slot" :value="s.id" @change="requestNo='';actionError=''">
-          <span>{{s.place}}<br>{{time(s.startAt)}} 至 {{s.startAt.slice(0,10)===s.endAt.slice(0,10)?s.endAt.slice(11,16):time(s.endAt)}}</span>
-        </label>
+        <booking-panel ref="booking" :key="selected.id" :product="selected" :me="me" :busy="busy"
+          :mine="scope==='products'" :availability-label="status(selected)" :before-book="canLeave"
+          @login="intent='book';open('account')" @favorite="favorite(selected)" @booked="booked"
+          @refresh="refreshDetail" @unavailable="unavailable"/>
         <div class="panel-actions" v-if="scope==='products' && selected.tradeStatus==='FREE' && selected.auditStatus==='BLOCKED'">
           <button v-if="canResubmit" class="primary" @click="resubmit" :disabled="busy">提交复核</button>
           <button :class="canResubmit?'link':'primary'" :disabled="busy" @click="open('edit')">修改商品</button>
@@ -189,10 +186,6 @@
         <div v-else-if="scope==='products' && selected.tradeStatus==='FREE' && selected.auditStatus==='NORMAL'">
           <button class="primary" @click="open('edit')">编辑商品</button>
           <button v-if="selected.allowedActions.includes('PAUSE')||selected.allowedActions.includes('RELIST')" class="link" @click="pause" :disabled="busy">{{selected.pauseReason==='NONE'?'暂停预约':'重新上架'}}</button>
-        </div>
-        <div class="detail-actions" v-else-if="scope!=='products' && me.role!=='ADMIN'">
-          <button v-if="canBook" class="primary" :disabled="busy" @click="book">{{!me.loggedIn?'登录后预约':!me.verified?'认证后预约':'立即预约'}}</button>
-          <button class="link" :disabled="busy" @click="favorite(selected)">{{selected.favorited?'取消收藏':'收藏商品'}}</button>
         </div>
         <report-form ref="detail" v-if="me.role==='USER'&&selected.sellerId!==me.id" :product-id="selected.id" @open="target={targetType:'REPORT',targetId:$event};open('cases')"/>
         <p v-if="actionError" role="alert">{{actionError}}</p>
@@ -215,16 +208,16 @@ import Inspection from './components/Inspection.vue'
 import Orders from './components/Orders.vue'
 import AccountPanel from './components/AccountPanel.vue'
 import ProductForm from './components/ProductForm.vue'
-import {api} from './api/client'
+import BookingPanel from './components/BookingPanel.vue'
+import {api,uniqueId} from './api/client'
 import 'element-ui/lib/theme-chalk/icon.css'
 import './style.css'
 import './market.css'
 import './panels.css'
 
 const defaults=()=>({keyword:'',categoryId:'',conditionCode:'',minPrice:'',maxPrice:''})
-const uniqueId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
 export default {
-  components:{AdminPanel,Inbox,MyCases,Reviews,ReportForm,Photo,AccountPanel,ProductForm,Orders,Inspection},
+  components:{BookingPanel,AdminPanel,Inbox,MyCases,Reviews,ReportForm,Photo,AccountPanel,ProductForm,Orders,Inspection},
   computed:{
     canResubmit(){return this.selected?.allowedActions?.includes('RESUBMIT')},
     summary(){
@@ -236,8 +229,7 @@ export default {
       if(this.scope==='market'&&!this.channel)return '没有找到符合条件的商品，试试减少筛选条件。'
       if(this.scope==='market'&&this.channel==='PERSONAL')return '暂无可推荐商品。'
       return ({history:'还没有浏览记录。',favorites:'还没有收藏，点击商品上的爱心即可收藏。',products:'还没有发布闲置。'})[this.scope]||'这里还没有商品。'
-    },
-    canBook(){return this.selected && this.selected.sellerId!==this.me.id && this.selected.availability==='AVAILABLE' && this.me.role!=='ADMIN' && !this.me.tradeRestricted && (!this.me.verified || this.selected.allowedActions.includes('BOOK'))}
+    }
   },
   data:()=>({
     menu:false,filterError:'',renderKey:0,touchX:0,
@@ -250,7 +242,7 @@ export default {
     conditions:['全新','99新','95新','9成新','8成新','7成新','其他'],
     me:{},categories:[],scope:'market',group:0,advanced:false,filters:defaults(),query:{},
     page:1,total:0,items:[],loading:true,busy:false,error:'',actionError:'',notice:'',
-    panel:'',selected:null,image:0,sequence:0,slot:null,requestNo:'',orderId:null
+    panel:'',selected:null,image:0,sequence:0,orderId:null
   }),
   watch:{'me.id'(){this.unread=0;this.poll()}},
   created(){
@@ -330,6 +322,7 @@ export default {
       })
     },
     canLeave(){
+      if(this.panel==='detail'&&this.$refs.booking&&!this.$refs.booking.canLeave())return false
       const panel=this.$refs[this.panel==='edit'?'editor':this.panel]
       return !panel?.canLeave||panel.canLeave()
     },
@@ -347,7 +340,7 @@ export default {
       this.recovering=true
       this.close()
       this.me={};this.items=[];this.seller=null;this.scope='market';this.mailView=null;this.intent=''
-      this.panel='';this.selected=null;this.target=null;this.orderId=null;this.slot=null;this.requestNo='';this.sequence++
+      this.panel='';this.selected=null;this.target=null;this.orderId=null;this.sequence++
       this.tell('会话已变化，请重新确认登录状态')
       try{await this.init()}finally{this.recovering=false}
     },
@@ -470,8 +463,6 @@ export default {
         if(seq!==this.sequence)return
         this.shared=''
         this.selected=p
-        this.slot=null
-        this.requestNo=''
         this.image=0
         this.open('detail')
         if(!mine)p.viewCount=(await api('/products/'+item.id+'/views','POST')).viewCount
@@ -481,27 +472,21 @@ export default {
       }
       finally{this.busy=false}
     },
-    async book(){
-      if(!this.me.verified){this.intent='book';this.open('account');return}
-      if(this.me.tradeRestricted){this.actionError='当前账号限制交易';return}
-      if(!this.slot){
-        this.actionError='请先选择面交时段'
-        this.$refs.panel.querySelector('.slot input')?.focus()
-        return
-      }
-      if(!this.requestNo)this.requestNo=uniqueId()
-      this.busy=true
-      try{
-        const result=await api('/orders','POST',{productId:this.selected.id,slotId:this.slot,version:this.selected.version,requestNo:this.requestNo})
-        this.orderId=result.orderId
-        this.selected=null
-        this.open('orders')
-        this.load()
-      }catch(e){
-        if(['PRODUCT_CHANGED','SLOT_CLOSED'].includes(e.code)){
-          this.slot=null;this.requestNo='';this.close();this.tell(e.message);this.load()
-        }else this.actionError=e.message
-      }finally{this.busy=false}
+    booked(orderId){
+      this.orderId=orderId
+      this.selected=null
+      this.open('orders')
+      this.load()
+    },
+    refreshDetail(product){
+      this.selected=product;this.image=0;this.actionError=''
+      this.load()
+      this.poll()
+    },
+    unavailable(){
+      this.close()
+      this.tell('商品已被预约或暂不可用，已刷新列表')
+      this.load()
     },
     async favorite(p){
       if(this.busy)return

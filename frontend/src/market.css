@@ -119,12 +119,29 @@ dialog.productDetail{width:min(94vw,950px)}
 .seller-link b{flex:1}
 .detail-layout .meta{margin:0 0 10px}
 .detail-layout .desc{line-height:1.8}
-.detail-layout label.slot{display:flex;align-items:center;gap:10px;background:white;border:1px solid #c9d2e0;transition:background .2s,border-color .2s}
-.detail-layout label.slot:has(input){cursor:pointer}
+.booking-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.booking-heading .link{padding:0 2px;min-height:44px}
+.detail-layout label.slot{display:flex;align-items:center;gap:12px;background:white;border:1px solid #c9d2e0;transition:background .2s,border-color .2s;margin:6px 0 10px;scroll-margin-block:60px 158px}
+.detail-layout label.slot:has(input:enabled){cursor:pointer}
+.detail-layout .slot input[type=radio]{margin:0;flex:none;width:19px;height:19px}
+.detail-layout .slot:has(:focus-visible){outline:2px solid var(--blue);outline-offset:2px}
+.detail-layout .slot b{font-variant-numeric:tabular-nums}
+.meet-place{display:block;color:var(--muted);font-weight:400;margin-top:3px;word-break:break-all}
+.slot.expired{background:#f1f3f5;color:var(--muted)}
+.slot.expired em{flex:none;font-size:13px;font-style:normal;margin-left:auto}
 .detail-layout label.slot:has(input:checked){background:#eaf1ff;border-color:var(--blue)}
-.detail-layout .detail-actions{display:flex;position:sticky;bottom:-1px;gap:12px;align-items:center;padding:12px 0;background:var(--paper);border-top:1px solid var(--line);z-index:1}
+.booking-bar{position:sticky;bottom:-1px;background:var(--paper);border-top:1px solid var(--line);z-index:1}
+.booking-bar p{margin:10px 0 0;font-size:14px}
+.booking-bar [role=status]{color:var(--blue)}
+.detail-layout .detail-actions{display:flex;gap:12px;align-items:center;padding:12px 0;flex-wrap:wrap}
+.detail-actions button{min-height:44px}
 .detail-actions .primary{flex:1}
 .detail-actions .link{border:1px solid var(--blue);border-radius:25px;min-width:112px}
+@media(max-width:360px){
+ .detail-actions .primary{padding-inline:10px}
+ .detail-actions .link{min-width:96px}
+ .detail-layout label.slot{padding:10px;gap:8px;font-size:13px}
+}
 .toast-enter-active,.toast-leave-active{transition:opacity .2s, bottom .2s}
 .toast-enter,.toast-leave-to{opacity:0;bottom:15px}
 .notice{pointer-events:none;width:max-content;max-width:90vw;text-align:center;z-index:12}

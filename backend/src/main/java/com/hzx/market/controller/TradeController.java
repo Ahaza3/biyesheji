@@ -4,7 +4,7 @@ import java.util.Map;
 import jakarta.servlet.http.HttpSession;
 import com.hzx.market.common.Api;
 import com.hzx.market.service.TradeService;
-import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import static com.hzx.market.config.SessionGuard.user;
 
@@ -15,9 +15,15 @@ public class TradeController {
     public TradeController(TradeService service){this.service=service;}
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public Api<?> book(HttpSession session,@RequestBody TradeService.Booking input) {
-        return Api.ok(service.book(user(session),input));
+    public ResponseEntity<Api<Map<String,Object>>> book(HttpSession session,@RequestBody TradeService.Booking input) {
+        var result=service.submitBooking(user(session),input);
+        return ResponseEntity.status(result.created()?201:200).body(Api.ok(result.order()));
+    }
+
+    @GetMapping("/booking")
+    public Api<?> lookupBooking(HttpSession session,@RequestParam long productId,@RequestParam long slotId,
+                                @RequestParam int version,@RequestParam String requestNo) {
+        return Api.ok(service.lookupBooking(user(session),new TradeService.Booking(productId,slotId,version,requestNo)));
     }
 
     @GetMapping

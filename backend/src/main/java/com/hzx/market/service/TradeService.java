@@ -32,6 +32,7 @@ public class TradeService {
     }
 
     public record Booking(long productId,long slotId,int version,String requestNo) {}
+    public record BookingResult(Map<String,Object> order,boolean created) {}
     public record Action(String reason,String sellerAction,List<String> imageKeys) {}
 
     private String encode(List<String> keys) {
@@ -47,7 +48,27 @@ public class TradeService {
             throw error(403,"TRADE_RESTRICTED","当前交易受限");
     }
 
-    public Object book(long buyer,Booking input) {
+    private TradeMapper.Prior previous(long buyer,Booking input,String request){
+        var prior=trades.previous(buyer,request);
+        if(prior!=null && (prior.productId()!=input.productId() || prior.slotId()!=input.slotId() || prior.version()!=input.version()))
+            throw error(409,"REQUEST_CONFLICT","同一请求号不能更换预约内容");
+        return prior;
+    }
+
+    public Map<String,Object> lookupBooking(long buyer,Booking input){
+        String request=required(input.requestNo(),64,"请求编号");
+        // Wait for a booking holding this buyer's lock. Never reserve a product during recovery.
+        accounts.lock(buyer);
+        var prior=previous(buyer,input,request);
+        if(prior==null)return Map.of("found",false);
+        return Map.of("found",true,"orderId",String.valueOf(prior.id()));
+    }
+
+    public Map<String,Object> book(long buyer,Booking input) {
+        return submitBooking(buyer,input).order();
+    }
+
+    public BookingResult submitBooking(long buyer,Booking input) {
         var accepted=trades.now();
         String request=required(input.requestNo(),64,"请求编号");
         long pid=input.productId();
@@ -57,12 +78,8 @@ public class TradeService {
         // Serialize eligibility changes before locking the single shared product.
         accounts.lock(Math.min(seller,buyer));
         accounts.lock(Math.max(seller,buyer));
-        var prior=trades.previous(buyer,request);
-        if(prior!=null) {
-            if(prior.productId()!=pid || prior.slotId()!=input.slotId() || prior.version()!=input.version())
-                throw error(409,"REQUEST_CONFLICT","同一请求号不能更换预约内容");
-            return detail(buyer,prior.id());
-        }
+        var prior=previous(buyer,input,request);
+        if(prior!=null)return new BookingResult(detail(buyer,prior.id()),false);
         eligible(buyer);
         eligible(seller);
         if(trades.reserve(pid,seller,input.version())!=1)
@@ -71,7 +88,7 @@ public class TradeService {
             throw error(409,"SLOT_CLOSED","时段已截止或不属于该商品");
         long id=products.insertedId();
         event(buyer,trades.lock(id),null,"WAITING","预约成功",null);
-        return detail(buyer,id);
+        return new BookingResult(detail(buyer,id),true);
     }
 
     void event(Long actor,Order order,String before,String after,String title,String reason) {

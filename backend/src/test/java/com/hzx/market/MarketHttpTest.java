@@ -51,6 +51,45 @@ class MarketHttpTest {
         call(0,get("/feed").param("channel","HOT"),"").andExpect(status().isOk());
     }
 
+    @Test void bookingLookupIsPrivateAndDoesNotWrite() throws Exception {
+        long slot=db.queryForObject("SELECT MIN(id) FROM meetup_slot WHERE product_id=2",Long.class);
+        String query="/orders/booking?productId=2&slotId="+slot+"&version=1&requestNo=lost-response";
+        String body="""
+                {"productId":2,"slotId":%d,"version":1,"requestNo":"lost-response"}
+                """.formatted(slot);
+        call(0,get(query),"").andExpect(status().isUnauthorized());
+        call(2,get(query),"").andExpect(status().isOk()).andExpect(jsonPath("$.data.found").value(false));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM trade_order WHERE product_id=2",Integer.class));
+        var response=call(2,post("/orders"),body).andExpect(status().isCreated()).andReturn().getResponse();
+        String id=json.readTree(response.getContentAsByteArray()).path("data").path("orderId").asText();
+        for(long uid:new long[]{1,3,5})
+            call(uid,get(query),"").andExpect(status().isOk()).andExpect(jsonPath("$.data.found").value(false))
+                .andExpect(jsonPath("$.data.orderId").doesNotExist());
+        call(2,get(query),"").andExpect(jsonPath("$.data.found").value(true))
+            .andExpect(jsonPath("$.data.orderId").value(id)).andExpect(jsonPath("$.data.snapshot").doesNotExist());
+        call(2,post("/orders"),body).andExpect(status().isOk()).andExpect(jsonPath("$.data.orderId").value(id));
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM trade_order WHERE product_id=2",Integer.class));
+        assertEquals(2,db.queryForObject("SELECT COUNT(*) FROM notification WHERE event_key=?",Integer.class,"ORDER:"+id+":WAITING"));
+    }
+
+    @Test void changedBookingInputsCannotRecoverOrReplaceOrder() throws Exception {
+        long slot=db.queryForObject("SELECT MIN(id) FROM meetup_slot WHERE product_id=2",Long.class);
+        long other=db.queryForObject("SELECT MAX(id) FROM meetup_slot WHERE product_id=2",Long.class);
+        var booking=new com.hzx.market.service.TradeService.Booking(2,slot,1,"match-input");
+        String id=trade.book(2,booking).get("orderId").toString();
+        for(var changed:new long[][]{{2,other,1},{3,slot,1},{2,slot,2}}){
+            var lookup=get("/orders/booking?productId={p}&slotId={s}&version={v}&requestNo=match-input",
+                    changed[0],changed[1],changed[2]);
+            call(2,lookup,"").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REQUEST_CONFLICT"));
+            call(2,post("/orders"),"""
+                {"productId":%d,"slotId":%d,"version":%d,"requestNo":"match-input"}
+                """.formatted(changed[0],changed[1],changed[2])).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REQUEST_CONFLICT"));
+        }
+        call(2,get("/orders/booking?productId=2&slotId="+slot+"&version=1&requestNo="),"").andExpect(status().isBadRequest());
+        assertEquals("WAITING",trade.detail(2,Long.parseLong(id)).get("status"));
+    }
+
     @Test void reviewReceiptAndPublicPage() throws Exception {
         long slot=db.queryForObject("SELECT MIN(id) FROM meetup_slot WHERE product_id=2",Long.class);
         var booking=new com.hzx.market.service.TradeService.Booking(2,slot,1,"http-review");
